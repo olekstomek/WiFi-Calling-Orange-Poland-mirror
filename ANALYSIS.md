@@ -1,5 +1,7 @@
 # Analiza kodu źródłowego aplikacji „WiFi Calling” (Orange Polska, 2017)
 
+**English version:** [ANALYSIS.en.md](ANALYSIS.en.md)
+
 Ten dokument opisuje, co znajduje się w mirrorze `WiFiCalling_src.zip` opublikowanym przez Orange Polska
 (archiwa z czerwca i lipca 2017 r.): jak działa aplikacja, jakie biblioteki open source wykorzystano
 i co dokładnie zmieniono względem ich oficjalnych wersji.
@@ -401,7 +403,7 @@ Opis dotyczy wersji z 2017 r. i ma charakter dokumentacyjny.
    pliku, a aplikacja ma uprawnienie zapisu na pamięci zewnętrznej. Logowanie aplikacji i pełne logi
    pjsip (poziom 6) są włączone tylko w buildzie deweloperskim (`LOGGING_ENABLED = DEV_MODE`), ale
    ślad jitter buffera (`TRACE_JB`) w pjproject jest włączony na stałe.
-10. Drobne: stały CSeq, `TRACE_JB` w buildzie produkcyjnym, klucz API Fabric/Crashlytics w manifeście.
+10. Drobne: stały CSeq, klucz API Fabric/Crashlytics w manifeście.
    Pliki `vProd/res/raw/cert_key` i `cert_x509` są puste, więc żadne klucze nie wyciekły.
 
 ## 11. Licencje i zgodność z GPL
@@ -449,8 +451,9 @@ Nie jest to opinia prawna, tylko lista rzeczy, których brakuje, żeby odtworzy�
   `MainActivityTest`.
 - Wtyczka `disable-constraints` z `Android.mk` nie istnieje w drzewie strongSwana. Prawdopodobnie
   to ślad wcześniejszego podejścia, które ostatecznie zastąpiono ręczną zmianą w `auth_cfg.c`.
-- Połączenia alarmowe (112) i kody USSD są oddawane do natywnego dialera i sieci komórkowej
-  (`CallReceiver`, `OLPPhoneNumberUtils`).
+- Numery alarmowe i kody USSD są oddawane do natywnego dialera i sieci komórkowej
+  (`CallReceiver`, `OLPPhoneNumberUtils`). Dla 112 dzieje się to tylko przy dostępnej sieci
+  komórkowej (zob. rozdz. 10, pkt 7).
 
 ## 13. Jak odtworzyć porównania
 
