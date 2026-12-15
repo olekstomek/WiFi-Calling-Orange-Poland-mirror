@@ -47,6 +47,17 @@ i co dokładnie zmieniono względem ich oficjalnych wersji.
 | `strongswan_release.zip` | 2017-06-13 | Pełne drzewo strongSwan, w tym frontend Androida | tag **`5.5.3dr2`** (developer release z 2017-05-08) |
 | `vowifi-app.7z` | 2017-07-21 | Aplikacja Android (Java, zasoby, manifest) | – (kod Orange) |
 
+**Zgodność mirrora z serwerem Orange (sprawdzone 2026-12-15).** `WiFiCalling_src.zip` pobrany tego
+dnia z `orange.binaries.pl` ma tę samą zawartość co repozytorium. Liczba plików się zgadza, a treść
+jest identyczna. Różnią się tylko końce linii (CRLF w ZIP-ie, LF w gicie) oraz puste katalogi, których
+git nie przechowuje. Sumy SHA-256 archiwów z tego dnia:
+
+```
+b987bd4e4c2183ca70b1e3f325edb744933fbb673cbe3a8b93f08ec92b9d4347  pjproject.zip
+2b32c6490ae374ed17db0c6295d37b4ac5766c7ba858b760785027aa09f20627  strongswan_release.zip
+03a439aeff40eaf0f1f64286c709b2a3aaa7edf7fc0485df80850b0877086e7d  vowifi-app.7z
+```
+
 Aplikacja ma ok. 27 tys. linii Javy w pakiecie `pl.orangelabs.wificalling` plus zmodyfikowane klasy
 `org.strongswan.android.logic.*`. Nie ma w niej plików `build.gradle`, katalogów `jni/` ani gotowych
 bibliotek `.so`.
