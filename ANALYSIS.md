@@ -15,12 +15,13 @@ i co dokładnie zmieniono względem ich oficjalnych wersji.
 4. [Aktywacja konta (provisioning)](#4-aktywacja-konta-provisioning)
 5. [Tunel IPsec do ePDG (strongSwan)](#5-tunel-ipsec-do-epdg-strongswan)
 6. [Telefonia SIP/IMS (pjproject)](#6-telefonia-sipims-pjproject)
-7. [Zmiany względem upstream: strongSwan](#7-zmiany-względem-upstream-strongswan)
-8. [Zmiany względem upstream: pjproject](#8-zmiany-względem-upstream-pjproject)
-9. [Bezpieczeństwo – obserwacje](#9-bezpieczeństwo--obserwacje)
-10. [Licencje i zgodność z GPL](#10-licencje-i-zgodność-z-gpl)
-11. [Ciekawostki](#11-ciekawostki)
-12. [Jak odtworzyć porównania](#12-jak-odtworzyć-porównania)
+7. [Zachowanie aplikacji w praktyce](#7-zachowanie-aplikacji-w-praktyce)
+8. [Zmiany względem upstream: strongSwan](#8-zmiany-względem-upstream-strongswan)
+9. [Zmiany względem upstream: pjproject](#9-zmiany-względem-upstream-pjproject)
+10. [Bezpieczeństwo – obserwacje](#10-bezpieczeństwo--obserwacje)
+11. [Licencje i zgodność z GPL](#11-licencje-i-zgodność-z-gpl)
+12. [Ciekawostki](#12-ciekawostki)
+13. [Jak odtworzyć porównania](#13-jak-odtworzyć-porównania)
 
 ---
 
@@ -35,7 +36,7 @@ i co dokładnie zmieniono względem ich oficjalnych wersji.
   generuje klucz RSA w Android Keystore, wysyła CSR razem z IMSI i IMEI, dostaje certyfikat, a hasła
   do VPN i SIP przychodzą **SMS-em**. W SIP używany jest zwykły Digest MD5.
 - W strongSwanie **wyłączono weryfikację uwierzytelnienia serwera** (bramy ePDG). Szczegóły w
-  [rozdziale 9](#9-bezpieczeństwo--obserwacje).
+  [rozdziale 10](#10-bezpieczeństwo--obserwacje).
 - Licencja: GPL (strongSwan i pjproject są na GPLv2+). Paczka nie jest jednak kompletna do zbudowania:
   brakuje plików Gradle, konfiguracji `BuildConfig` i źródeł biblioteki `logs-release.aar`.
 
@@ -187,7 +188,131 @@ Konfiguracja konta (`sip/SipAccountData.java`, `SipSettings.java`, `SipLib.java`
 Analogia: jeśli tunel IPsec to „VPN do firmy”, to SIP REGISTER jest jak `POST /login` z Basic/Digest
 Auth do wewnętrznego API. P-CSCF pełni rolę API Gateway przed całym IMS.
 
-## 7. Zmiany względem upstream: strongSwan
+Inne ustawienia stosu (`SipLib.java`): `setMaxCalls(1)`, czyli tylko jedno połączenie naraz (bez
+połączeń oczekujących i konferencji). VAD jest wyłączony (`setNoVad(true)`). Jako adres publiczny
+transportu SIP ustawiany jest wirtualny adres IP z tunelu (`CharonVpnService.sLockalAddress`).
+Transport UDP nasłuchuje na porcie 6000, a TCP na 6010.
+
+### Pełny przebieg od włączenia do rozmowy
+
+```mermaid
+sequenceDiagram
+    participant U as Użytkownik
+    participant A as Aplikacja (Java)
+    participant C as libcharon (strongSwan)
+    participant E as ePDG
+    participant P as P-CSCF / IMS
+    U->>A: włącza usługę
+    A->>A: VpnService.prepare() (zgoda na VPN)
+    A->>C: initiate(profil: ikev2-cert-eap)
+    C->>E: IKE_SA_INIT (aes256-sha256-modp2048)
+    C->>E: IKE_AUTH: IDi=A<IMSI>@nai..., CP(IP4, P-CSCF ×2)
+    E-->>C: EAP (hasło VPN z SMS)
+    E-->>C: AUTH + CP: wirtualny IP, adres(y) P-CSCF
+    C->>A: establish("172.18.97.x,...") przez JNI
+    A->>A: trasy /32 do P-CSCF + stałe podsieci, TUN tylko dla tej aplikacji
+    A->>P: REGISTER (Digest, P-Access-Network-Info: IEEE-802.11)
+    P-->>A: 401 → REGISTER z hasłem → 200 OK
+    U->>A: wybiera numer w zwykłym dialerze
+    A->>P: INVITE (AMR-WB/AMR/PCMA, Accept-Contact: mmtel)
+    P-->>A: 180/183 (+ P-Early-Media)
+    P-->>A: 200 OK → RTP w tunelu ESP
+```
+
+## 7. Zachowanie aplikacji w praktyce
+
+### Przejmowanie połączeń z systemowego dialera
+
+`CallReceiver` nasłuchuje `NEW_OUTGOING_CALL` z priorytetem 100000. Gdy usługa jest połączona,
+wywołuje `setResultData(null)`, co **anuluje** połączenie GSM, i zleca to samo połączenie przez SIP.
+To jak filtr w Springu (`OncePerRequestFilter`), który przechwytuje żądanie, zanim trafi do
+domyślnego kontrolera. Wyjątki (połączenie idzie przez sieć komórkową):
+
+- numery alarmowe z listy (`ShortNumberInfo` z libphonenumber i polska lista 999, 998, 997, … 19252,
+  19285, …), a 112 wtedy, gdy sieć komórkowa jest dostępna,
+- kody USSD (`*…#`),
+- numer, który użytkownik sam wybrał „przez sieć komórkową” w aplikacji (mechanizm
+  `numberToCallNativeDuringNextReceive`, żeby ponownie nie przechwycić własnego połączenia),
+- trwające połączenie GSM.
+
+Jest też obejście dla Sony z Androidem 5, które zgłaszało zły stan `CALL_STATE_OFFHOOK` przed
+`NEW_OUTGOING_CALL` (flaga `wrongCallState`).
+
+Działa to też w drugą stronę. Gdy przychodzi albo wychodzi połączenie GSM, aplikacja zawiesza (hold)
+trwające połączenia VoWiFi. Odrzucenie połączenia przychodzącego wysyła `486 Busy Here`.
+
+Po rozmowie aplikacja sama dopisuje wpis do **systemowego rejestru połączeń** (`CallLogUtils`).
+Na Androidzie 7.1+ ustawia flagę `FEATURES_PULLED_EXTERNALLY`, a na starszych wersjach wartość `0x2`.
+
+### Maszyna stanów i jakość WiFi
+
+`ConnectionState.updateState()` to łańcuch warunków, który na podstawie stanu VPN, WiFi, SIP,
+certyfikatu i karty SIM wylicza status (`CONNECTED`, `CONNECTING`, `CONNECTION_ERROR`, …) i błąd
+(`NO_WIFI`, `WEAK_WIFI`, `NO_INTERNET_CONNECTION`, `VPN_CERT_OUT_OF_DATE`, `SIM_CHANGED`,
+`SIP_ERROR`, …). Kolejność sprawdzeń przypomina health-check w Spring Boot Actuator, gdzie
+pierwszy czerwony wskaźnik decyduje o statusie.
+
+Progi siły sygnału WiFi (`WifiSignalLevel`) działają z **histerezą**, jak termostat:
+
+| Próg | RSSI | Działanie |
+|---|---|---|
+| `CONNECTION_LEVEL` | > −79 dBm | łącz się z usługą |
+| `DISCONNECTION_LEVEL` | < −81 dBm | rozłącz, **chyba że trwa rozmowa** |
+| `WEAK_CALL` | < −81 dBm w trakcie rozmowy | sygnał ostrzegawczy (nie częściej niż co 4 s) |
+
+Różnica 2 dB zapobiega „miganiu” usługi na granicy zasięgu. Nie ma przekazania rozmowy do
+VoLTE/2G/3G (handover), bo aplikacja z Play Store nie ma do tego dostępu. Gdy WiFi zniknie w trakcie
+rozmowy, rozmowa się kończy.
+
+Kontrola Internetu: `WifiUtils` łączy się z `https://google.com`, a tunel startuje dopiero, gdy to
+się uda. To typowa ochrona przed captive portalem w hotelu czy na lotnisku.
+
+### Ponowienia z wycofaniem (backoff)
+
+`RepeatStack` to stos interwałów planowanych przez `GcmNetworkManager` (zadania tylko z dostępem do
+sieci):
+
+- **aktywacja**: 60 s, potem 2× 300 s, 2× 3600 s, 10 800 s, 60 s,
+- **łączenie z usługą**: 10 s, 30 s, 60 s, 300 s.
+
+Podobnie działa `@Retryable` z `ExponentialBackOffPolicy` w Spring Retry, tylko tutaj kolejne kroki
+są wpisane ręcznie.
+
+### Przechowywanie sekretów
+
+- Klucz RSA do certyfikatu powstaje i zostaje w **AndroidKeyStore** (nie da się go wyeksportować).
+- Hasła VPN i SIP są szyfrowane osobnym kluczem RSA z Keystore (alias `OrangeKeyAlias`,
+  `RSA/None/PKCS1Padding`) i dopiero potem zapisywane w `SharedPreferences`.
+- Przy prośbie o nowe hasło (`newPassword/`) wysyłany jest **SHA-256 starego hasła VPN**, a nie samo
+  hasło.
+- Ważność certyfikatu aplikacja liczy lokalnie: **96 dni** od otrzymania. Potem sama prosi o nowy
+  (`newCertificate/` z nowym CSR).
+- Zmiana karty SIM (inne IMSI niż przy aktywacji) daje błąd `SIM_CHANGED`. Wyjęcie karty wyłącza
+  usługę (`SIMCardReceiver`).
+
+### Utrzymanie przy życiu
+
+- Po rejestracji SIP usługa przechodzi na pierwszy plan (`startForeground` ze stałym powiadomieniem)
+  i trzyma `PARTIAL_WAKE_LOCK`. Inaczej Android uśpiłby proces i połączenia przychodzące by nie
+  dochodziły.
+- Keep-alive: SIP UDP co 15 s, IKE (NAT-T) co 45 s, rejestracja SIP co 3600 s.
+- `BootReceiver` robi coś odwrotnego niż zwykle. Jeśli usługa jest wyłączona, **zabija własny
+  proces** po starcie telefonu (`Process.killProcess`), zamiast cokolwiek uruchamiać.
+
+### Dźwięk
+
+`AudioManagerHelper` przełącza tryby `MODE_RINGTONE` → `MODE_IN_COMMUNICATION` → `MODE_NORMAL`,
+obsługuje głośnik i słuchawki Bluetooth przez SCO (`startBluetoothSco`). Early media (dźwięk przed
+odebraniem, np. komunikat operatora) jest sterowane nagłówkiem `P-Early-Media` (RFC 5009) z
+odpowiedzi 180/183.
+
+### Kontakty i wyszukiwarka „T1000”
+
+Wyszukiwanie kontaktów po klawiaturze numerycznej jest napisane od zera. Pakiet nazywa się `t9`, a
+klasy `T1000Dictionary` i `T1000Entry` (żart z T9 i Terminatora). Mapowanie liter na cyfry
+uwzględnia polskie znaki (`ą`→2, `ł`→5, `ś`→7 itd.).
+
+## 8. Zmiany względem upstream: strongSwan
 
 Baza to dokładnie tag [`5.5.3dr2`](https://github.com/strongswan/strongswan/tree/5.5.3dr2). Poza
 plikami generowanymi przy budowaniu (parsery, man-pages, `build/`) i usuniętymi `.gitignore`
@@ -219,7 +344,7 @@ Uwaga: paczka nie zawiera poprawek z finalnego 5.5.3 (2017-05-29), m.in. dla
 build używa wtyczki `openssl`, a nie `gmp`, więc pierwsza luka raczej go nie dotyczy, ale druga
 (wtyczka `x509`) już tak.
 
-## 8. Zmiany względem upstream: pjproject
+## 9. Zmiany względem upstream: pjproject
 
 Baza to trunk SVN r5603. Najbliższy odpowiednik na GitHubie to commit
 [`cb37176`](https://github.com/pjsip/pjproject/commit/cb37176f10d963b4186c50ca7f1f7bce9afafa8f)
@@ -241,7 +366,7 @@ Analogia: PT (payload type) w SDP jest jak **kod pola w protokole binarnym**. Je
 (tu: sieć IMS Orange) oczekuje AMR-WB pod numerem 107, to klient wysyłający 99 „mówi tym samym
 językiem, ale pod złą etykietą”. Stąd zaszyte numery.
 
-## 9. Bezpieczeństwo – obserwacje
+## 10. Bezpieczeństwo – obserwacje
 
 Opis dotyczy wersji z 2017 r. i ma charakter dokumentacyjny.
 
@@ -258,17 +383,28 @@ Opis dotyczy wersji z 2017 r. i ma charakter dokumentacyjny.
    uciąć adres zawierający oktet `0`. Poprawnie wystarczy `snprintf("%H")` z API strongSwana albo
    `inet_ntop`. Dodatkowo `%d` na `char` daje ujemne liczby dla oktetów >127 na platformach, gdzie
    `char` jest ze znakiem (x86); na ARM `char` jest domyślnie bez znaku.
-3. **Brakujące poprawki CVE** w strongSwanie (rozdz. 7).
+3. **Brakujące poprawki CVE** w strongSwanie (rozdz. 8).
 4. **Słabsze uwierzytelnienie niż standard 3GPP**: hasła z SMS i SIP Digest MD5 zamiast AKA na karcie
    SIM. Wynika to z ograniczeń aplikacji z Play Store, a nie z niedbałości.
 5. **Wysyłany IMEI i IMSI** w żądaniach aktywacji, odczyt skrzynki SMS i szerokie uprawnienia
    (m.in. `PROCESS_OUTGOING_CALLS`, `READ_CALL_LOG`, `CAPTURE_AUDIO_OUTPUT`).
 6. Weryfikacja hosta HTTPS w `UrlLoader` sprawdza certyfikat względem stałego `*.orange.pl`, a nie
    rzeczywistej nazwy hosta. To nie jest dziura, ale nietypowy wzorzec.
-7. Drobne: stały CSeq, `TRACE_JB` w buildzie produkcyjnym, klucz API Fabric/Crashlytics w manifeście.
+7. **Numer 112 bez zasięgu komórkowego.** Gdy sieć komórkowa jest dostępna, 112 idzie zawsze przez
+   nią. Gdy jej nie ma, `SipService.makeCall()` kieruje 112 do metody `call112EmergencyNumber()`,
+   która w tej wersji kodu jest pusta (`// TODO: 22.05.17 write handle call to 112`). Opis w Google
+   Play mówi tylko o przekazywaniu numerów alarmowych do sieci komórkowej, więc to zgodne z opisem,
+   ale warto wiedzieć, że przez WiFi 112 nie zadziała.
+8. **Literówka w obsłudze early media**: stała `EARLY_MEDIA_RECEIVE_ONLY = "recevonly"` zamiast
+   `recvonly` (RFC 5009). Ta gałąź warunku nigdy się nie wykona.
+9. Raporty awarii (`ExceptionHandler` → `LogOperations.SaveToFile(LogType.CRASH)`) są zapisywane do
+   pliku, a aplikacja ma uprawnienie zapisu na pamięci zewnętrznej. Logowanie aplikacji i pełne logi
+   pjsip (poziom 6) są włączone tylko w buildzie deweloperskim (`LOGGING_ENABLED = DEV_MODE`), ale
+   ślad jitter buffera (`TRACE_JB`) w pjproject jest włączony na stałe.
+10. Drobne: stały CSeq, `TRACE_JB` w buildzie produkcyjnym, klucz API Fabric/Crashlytics w manifeście.
    Pliki `vProd/res/raw/cert_key` i `cert_x509` są puste, więc żadne klucze nie wyciekły.
 
-## 10. Licencje i zgodność z GPL
+## 11. Licencje i zgodność z GPL
 
 - **strongSwan**: GPLv2+ (z wyjątkami dla części plików). Frontend Androida, z którego pochodzi
   `CharonVpnService`, także GPLv2+.
@@ -288,7 +424,7 @@ Opis dotyczy wersji z 2017 r. i ma charakter dokumentacyjny.
 
 Nie jest to opinia prawna, tylko lista rzeczy, których brakuje, żeby odtworzyć APK z tej paczki.
 
-## 11. Ciekawostki
+## 12. Ciekawostki
 
 - Komentarze po polsku w kodzie produkcyjnym (`//bez tego nie ma dźwięku`).
 - Ścieżka z maszyny dewelopera w `configure-android`: `/media/cookie/sip/pjsip/trunk/...`.
@@ -298,10 +434,25 @@ Nie jest to opinia prawna, tylko lista rzeczy, których brakuje, żeby odtworzy�
 - Klasa `HuaweiProtect` otwiera ekran „chronionych aplikacji” w Huawei System Manager i prosi
   użytkownika o dodanie aplikacji, żeby system nie zabijał jej usług w tle.
 - Ochrona przed użyciem poza Orange: `Utils` sprawdza, czy IMSI zaczyna się od `26003`.
+- Środowisko testowe jest widoczne w kodzie: brama `217.116.100.1`, Remote ID `ims.test`, P-CSCF
+  `172.18.91.245`, trasa `172.18.91.240/28`. Testowe dane logowania pochodzą z pól `BuildConfig`
+  (`CONFIG_IMSI`, `CONFIG_IPSEC_PASS`, `CONFIG_SIP_PASS`), których w paczce nie ma, a testowe pliki
+  `cert_key` i `cert_x509` są puste.
+- W kodzie zostały resztki aplikacji strongSwan: klasy `ImcState`, `RemediationInstruction` i typ
+  `IKEV2_BYOD_EAP` (BYOD/TNC), choć BYOD jest wyłączony przy budowaniu.
+- `ActivityClear` to przezroczysta aktywność, która istnieje tylko po to, żeby pokazać systemowe okno
+  zgody na VPN (`VpnService.prepare()` wymaga Activity). Licznik prób (`KEY_VPN_TRY_COUNTER`) chroni
+  przed pętlą, gdy użytkownik odmawia.
+- `SIMCardReceiver` czyta stan karty z nieudokumentowanego klucza extras `"ss"` intentu
+  `SIM_STATE_CHANGED`.
+- Logger `pl.orangelabs.log` (tylko jako `.aar`) ma własny ekran `ActivityLogs`, dostępny z testowej
+  `MainActivityTest`.
+- Wtyczka `disable-constraints` z `Android.mk` nie istnieje w drzewie strongSwana. Prawdopodobnie
+  to ślad wcześniejszego podejścia, które ostatecznie zastąpiono ręczną zmianą w `auth_cfg.c`.
 - Połączenia alarmowe (112) i kody USSD są oddawane do natywnego dialera i sieci komórkowej
   (`CallReceiver`, `OLPPhoneNumberUtils`).
 
-## 12. Jak odtworzyć porównania
+## 13. Jak odtworzyć porównania
 
 ```bash
 # strongSwan: dokładnie tag 5.5.3dr2
