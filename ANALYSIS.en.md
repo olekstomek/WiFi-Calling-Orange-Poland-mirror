@@ -68,6 +68,27 @@ The app has about 27k lines of Java in the `pl.orangelabs.wificalling` package p
 `org.strongswan.android.logic.*` classes. It contains no `build.gradle` files, no `jni/`
 directories and no prebuilt `.so` libraries.
 
+**Binaries, keys and sensitive data (checked 2026-12-16).** A review of the whole package with
+publishing and archiving (e.g. in Software Heritage) in mind:
+
+- There are no APK signing keys (`.jks`, `.keystore`, `.p12`), no prebuilt APKs and no `.so`
+  libraries. The test files `vProd/res/raw/cert_key` and `cert_x509` are empty, and
+  `res/raw/cert.crt` is only Orange Polska's public `SArootCA` root certificate.
+- The only binary Orange component without source is `aarDependencies/logs-release.aar` (24 KB,
+  the `pl.orangelabs.log` logger).
+- Keys and certificates in the strongSwan and pjproject trees are upstream test fixtures
+  (e.g. `testing/hosts/*/etc/ipsec.d/private/*Key.pem`, `pjlib/build/privkey.pem`,
+  `Voip_TemporaryKey.pfx`), byte-identical to the base version. The same goes for
+  `gradle-wrapper.jar` and `tests/pjsua/tools/cmp_wav.exe`.
+- In the strongSwan tree, `src/frontends/android/build/` holds build leftovers from a developer's
+  machine that are not in the upstream tag: `generated/mockable-android-23.jar` (23 MB, a
+  Gradle-generated stub of the Android SDK's `android.jar`), `intermediates/dex-cache/cache.xml`
+  with local paths, and 51 Gradle build profiles (`android-profile/*.rawproto`).
+- Test passwords are not hard-coded; they come from `BuildConfig` fields that are not in the
+  package. The code does contain private (RFC 1918) IP addresses of Orange's test and production
+  networks (sections 3, 6 and 12) and a Fabric/Crashlytics API key. That key is a public app
+  identifier embedded in every APK, not a secret, and Fabric itself was shut down in 2020.
+
 ## 3. How it works: architecture
 
 A backend analogy: picture a microservice that first has to open a **VPN into the corporate
@@ -476,7 +497,13 @@ This is not legal advice, just a list of what is missing to rebuild the APK from
 
 - Polish comments in production code (`//bez tego nie ma dźwięku`, "no audio without this").
 - A path from a developer's machine in `configure-android`: `/media/cookie/sip/pjsip/trunk/...`.
-  "Cookie" also appears in `@author` tags of the Java classes.
+  "Cookie" also appears in `@author` tags of the Java classes and in paths in strongSwan's
+  `dex-cache/cache.xml` (`/home/cookie/new/strongswan/...`).
+- The Gradle profiles in the strongSwan tree (`src/frontends/android/build/android-profile/`) are
+  dated 2017-03-03 to 2017-06-12 and reveal the environment: JDK `1.8.0_112-release` (bundled with
+  Android Studio) and Linux kernel `3.19.0-32-generic`. The oldest profiles predate the `5.5.3dr2`
+  tag (2017-05-08), so work on the VPN part probably started on an earlier strongSwan version and
+  was later moved to the newer one.
 - The `Activation.puml` diagram is an untouched PlantUML template ("Alice → Bob").
 - `MainActivityTest` (716 lines) is registered in the production manifest.
 - The `HuaweiProtect` class opens the "protected apps" screen in Huawei System Manager and asks the

@@ -65,6 +65,28 @@ Aplikacja ma ok. 27 tys. linii Javy w pakiecie `pl.orangelabs.wificalling` plus 
 `org.strongswan.android.logic.*`. Nie ma w niej plików `build.gradle`, katalogów `jni/` ani gotowych
 bibliotek `.so`.
 
+**Pliki binarne, klucze i dane wrażliwe (sprawdzone 2026-12-16).** Przegląd całej paczki pod kątem
+publikacji i archiwizacji (np. w Software Heritage):
+
+- Nie ma kluczy do podpisywania APK (`.jks`, `.keystore`, `.p12`), gotowych APK ani bibliotek `.so`.
+  Testowe pliki `vProd/res/raw/cert_key` i `cert_x509` są puste, a `res/raw/cert.crt` to tylko
+  publiczny certyfikat główny `SArootCA` Orange Polska.
+- Jedyny binarny komponent Orange bez źródeł to `aarDependencies/logs-release.aar` (24 KB, logger
+  `pl.orangelabs.log`).
+- Klucze i certyfikaty w drzewach strongSwana i pjproject to pliki testowe z upstreamu
+  (np. `testing/hosts/*/etc/ipsec.d/private/*Key.pem`, `pjlib/build/privkey.pem`,
+  `Voip_TemporaryKey.pfx`), identyczne bajt w bajt z wersją bazową. Tak samo `gradle-wrapper.jar`
+  i `tests/pjsua/tools/cmp_wav.exe`.
+- W drzewie strongSwana, w `src/frontends/android/build/`, zostały pozostałości kompilacji
+  z komputera dewelopera, których nie ma w tagu upstream: `generated/mockable-android-23.jar`
+  (23 MB, generowana przez Gradle atrapa `android.jar` z Android SDK),
+  `intermediates/dex-cache/cache.xml` z lokalnymi ścieżkami i 51 profili budowania Gradle
+  (`android-profile/*.rawproto`).
+- Hasła testowe nie są wpisane w kod, bo pochodzą z pól `BuildConfig`, których w paczce nie ma.
+  W kodzie są za to prywatne adresy IP (RFC 1918) sieci testowej i produkcyjnej Orange (rozdz. 3, 6
+  i 12) oraz klucz API Fabric/Crashlytics. Ten klucz jest publicznym identyfikatorem aplikacji
+  wbudowywanym w każdy APK, a nie sekretem, a sam Fabric został wygaszony w 2020 r.
+
 ## 3. Jak to działa – architektura
 
 Analogia z backendu: wyobraź sobie mikroserwis, który najpierw musi zestawić **VPN do sieci firmowej**
@@ -467,7 +489,13 @@ Nie jest to opinia prawna, tylko lista rzeczy, których brakuje, żeby odtworzy�
 
 - Komentarze po polsku w kodzie produkcyjnym (`//bez tego nie ma dźwięku`).
 - Ścieżka z maszyny dewelopera w `configure-android`: `/media/cookie/sip/pjsip/trunk/...`.
-  „Cookie” pojawia się też w `@author` klas Javy.
+  „Cookie” pojawia się też w `@author` klas Javy i w ścieżkach w `dex-cache/cache.xml` strongSwana
+  (`/home/cookie/new/strongswan/...`).
+- Profile Gradle w drzewie strongSwana (`src/frontends/android/build/android-profile/`) mają daty
+  od 2017-03-03 do 2017-06-12 i zdradzają środowisko: JDK `1.8.0_112-release` (wbudowany w Android
+  Studio) i jądro Linuksa `3.19.0-32-generic`. Najstarsze profile są starsze niż tag `5.5.3dr2`
+  (2017-05-08), więc prace nad częścią VPN zaczęły się prawdopodobnie na wcześniejszej wersji
+  strongSwana i zostały przeniesione na nowszą.
 - Diagram `Activation.puml` to niezmieniony szablon PlantUML („Alice → Bob”).
 - `MainActivityTest` (716 linii) jest zarejestrowana w manifeście produkcyjnym.
 - Klasa `HuaweiProtect` otwiera ekran „chronionych aplikacji” w Huawei System Manager i prosi
