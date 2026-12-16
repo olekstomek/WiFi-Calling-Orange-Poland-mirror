@@ -1,0 +1,551 @@
+# Source code analysis of the "WiFi Calling" app (Orange Polska, 2017)
+
+**Wersja polska:** [ANALYSIS.md](ANALYSIS.md)
+
+This document describes what the `WiFiCalling_src.zip` mirror published by Orange Polska contains
+(archives from June and July 2017): how the app works, which open source libraries it uses, and
+exactly what was changed compared with their official versions.
+
+> This is a static code analysis. Nothing was built or run. File names refer to the contents of
+> this repository.
+
+## Table of contents
+
+1. [Summary](#1-summary)
+2. [Package contents](#2-package-contents)
+3. [How it works: architecture](#3-how-it-works-architecture)
+4. [Account activation (provisioning)](#4-account-activation-provisioning)
+5. [IPsec tunnel to the ePDG (strongSwan)](#5-ipsec-tunnel-to-the-epdg-strongswan)
+6. [SIP/IMS telephony (pjproject)](#6-sipims-telephony-pjproject)
+7. [How the app behaves in practice](#7-how-the-app-behaves-in-practice)
+8. [Changes against upstream: strongSwan](#8-changes-against-upstream-strongswan)
+9. [Changes against upstream: pjproject](#9-changes-against-upstream-pjproject)
+10. [Security observations](#10-security-observations)
+11. [Licensing and GPL compliance](#11-licensing-and-gpl-compliance)
+12. [Trivia](#12-trivia)
+13. [How to reproduce the comparisons](#13-how-to-reproduce-the-comparisons)
+
+---
+
+## 1. Summary
+
+- The app (`pl.orangelabs.wificalling`, on Google Play as `pl.orange.vowifi`) is a **VoWiFi
+  softphone**. It sets up an **IPsec/IKEv2** tunnel to Orange's **ePDG** gateway, registers with the
+  **IMS** network over **SIP** inside that tunnel, and carries voice calls over **RTP** with the
+  **AMR / AMR-WB** codecs.
+- The tunnel is handled by **strongSwan** (snapshot `5.5.3dr2`), SIP and media by
+  **pjproject/PJSUA2** (SVN trunk r5603, before the 2.7 release). The Java/Android layer is Orange
+  Labs Poland code.
+- **Authentication does not use the SIM card (no EAP-AKA, no IMS-AKA).** Instead the app generates an
+  RSA key in the Android Keystore, sends a CSR together with the IMSI and IMEI, receives a
+  certificate, and gets its VPN and SIP passwords **by SMS**. SIP uses plain Digest MD5.
+- strongSwan was modified to **disable verification of the server's (ePDG's) authentication**:
+  signature, certificate chain and identity. Details in [section 10](#10-security-observations).
+- Licence: GPL (strongSwan and pjproject are GPLv2+). The package is not complete enough to build,
+  though: Gradle files, the `BuildConfig` configuration and the sources of `logs-release.aar` are
+  missing.
+
+## 2. Package contents
+
+| Archive | Date in ZIP | Contents | Upstream base |
+|---|---|---|---|
+| `pjproject.zip` | 2017-06-13 | pjproject SIP/RTP stack + Java wrapper (SWIG) | pjproject trunk, SVN **r5603** (`PJ_VERSION_NUM_EXTRA ".5603"`), closest GitHub commit: [`cb37176`](https://github.com/pjsip/pjproject/commit/cb37176f10d963b4186c50ca7f1f7bce9afafa8f) from 2017-06-08 |
+| `strongswan_release.zip` | 2017-06-13 | Full strongSwan tree, including the Android frontend | tag **`5.5.3dr2`** (developer release from 2017-05-08) |
+| `vowifi-app.7z` | 2017-07-21 | Android app (Java, resources, manifest) | – (Orange code) |
+
+**Mirror matches Orange's server (checked 2026-12-15).** `WiFiCalling_src.zip` downloaded that day
+from `orange.binaries.pl` has the same contents as this repository. The file counts match and the
+contents are identical. The only differences are line endings (CRLF in the ZIP, LF in git) and empty
+directories, which git does not store. SHA-256 checksums of that day's archives:
+
+```
+b987bd4e4c2183ca70b1e3f325edb744933fbb673cbe3a8b93f08ec92b9d4347  pjproject.zip
+2b32c6490ae374ed17db0c6295d37b4ac5766c7ba858b760785027aa09f20627  strongswan_release.zip
+03a439aeff40eaf0f1f64286c709b2a3aaa7edf7fc0485df80850b0877086e7d  vowifi-app.7z
+```
+
+The app has about 27k lines of Java in the `pl.orangelabs.wificalling` package plus modified
+`org.strongswan.android.logic.*` classes. It contains no `build.gradle` files, no `jni/`
+directories and no prebuilt `.so` libraries.
+
+**Binaries, keys and sensitive data (checked 2026-12-16).** A review of the whole package with
+publishing and archiving (e.g. in Software Heritage) in mind:
+
+- There are no APK signing keys (`.jks`, `.keystore`, `.p12`), no prebuilt APKs and no `.so`
+  libraries. The test files `vProd/res/raw/cert_key` and `cert_x509` are empty, and
+  `res/raw/cert.crt` is only Orange Polska's public `SArootCA` root certificate.
+- The only binary Orange component without source is `aarDependencies/logs-release.aar` (24 KB,
+  the `pl.orangelabs.log` logger).
+- Keys and certificates in the strongSwan and pjproject trees are upstream test fixtures
+  (e.g. `testing/hosts/*/etc/ipsec.d/private/*Key.pem`, `pjlib/build/privkey.pem`,
+  `Voip_TemporaryKey.pfx`), byte-identical to the base version. The same goes for
+  `gradle-wrapper.jar` and `tests/pjsua/tools/cmp_wav.exe`.
+- In the strongSwan tree, `src/frontends/android/build/` holds build leftovers from a developer's
+  machine that are not in the upstream tag: `generated/mockable-android-23.jar` (23 MB, a
+  Gradle-generated stub of the Android SDK's `android.jar`), `intermediates/dex-cache/cache.xml`
+  with local paths, and 51 Gradle build profiles (`android-profile/*.rawproto`).
+- Test passwords are not hard-coded; they come from `BuildConfig` fields that are not in the
+  package. The code does contain private (RFC 1918) IP addresses of Orange's test and production
+  networks (sections 3, 6 and 12) and a Fabric/Crashlytics API key. That key is a public app
+  identifier embedded in every APK, not a secret, and Fabric itself was shut down in 2020.
+
+## 3. How it works: architecture
+
+A backend analogy: picture a microservice that first has to open a **VPN into the corporate
+network** (strongSwan ↔ ePDG). Only inside that VPN can it see an **internal server** (the P-CSCF,
+the "gateway" into IMS). It logs in to it (SIP REGISTER ≈ an API login) and opens an **audio data
+stream** (RTP ≈ a WebSocket carrying voice). The operator then sees the phone as if it were on its
+cellular network, even though the traffic goes over any WiFi and the Internet.
+
+```
+ ┌───────────── Phone (the app) ────────────────┐                ┌──────── Orange ────────┐
+ │ UI (Activity*)                               │                │                        │
+ │   │                                          │                │                        │
+ │ ConnectionService ── WiFi/SIM/VPN/SIP state  │                │                        │
+ │   │            │                             │   IKEv2/IPsec  │                        │
+ │   │     CharonVpnService (Java) ── JNI ──► libcharon ═══UDP 500/4500═══► ePDG          │
+ │   │            ▲  (Android VpnService, TUN)  │   ESP in UDP   │   │                    │
+ │   │            │ P-CSCF address from IKE CP  │                │   ▼                    │
+ │ SipService ── PJSUA2 (JNI) ── SIP/UDP 6000 ──┼── in tunnel ──►│ P-CSCF ─ IMS core      │
+ │                          └── RTP AMR(-WB) ───┼── in tunnel ──►│ media / MGW            │
+ │                                              │                │                        │
+ │ ActivationComponent ── HTTPS (*.orange.pl) ──┼── outside ────►│ activation server      │
+ │ SmsReceiver ◄──────────── SMS "WiFiCalling" ─┼────────────────│ (VPN and SIP passwords)│
+ └──────────────────────────────────────────────┘                └────────────────────────┘
+```
+
+Main components (`vowifi-app/vowifi-app/app/src/main/java/`):
+
+| Area | Classes | Role |
+|---|---|---|
+| Startup and UI | `LauncherActivity`, `view/Activity*`, `view/activation_client/*` | activation screen, dialer, call history, contacts (custom "T9" in `t9/`) |
+| Orchestration | `service/connection_service/ConnectionService`, `ConnectionState` | state machine: WiFi → VPN → SIP, retries via `GcmNetworkManager` |
+| Activation | `service/activation_service/*`, `net/requests/*` | CSR, certificate, passwords from SMS |
+| VPN | `org/strongswan/android/logic/CharonVpnService`, `VpnProfileDataSource`, `SettingsApp` | configures and starts `libcharon` over JNI (`libandroidbridge`) |
+| SIP | `sip/SipService`, `SipLib`, `SipAccountData`, `SipCall` | PJSUA2: account, registration, calls, codecs |
+| Phone integration | `service/receiver/CallReceiver`, `PhoneCallReceiver`, `SIMCardReceiver` | intercepting outgoing calls (`NEW_OUTGOING_CALL`, priority 100000), reacting to SIM changes |
+
+A few interesting design decisions:
+
+- **Only the app's own traffic goes through the VPN**: `builder.addAllowedApplication(getPackageName())`.
+  The rest of the phone uses the Internet as usual (per-app split tunnelling). On top of that, the
+  tunnel only covers selected routes: routes from the ePDG with a prefix shorter than `/30` are
+  dropped (`mPrefix < 30`), so even a `0.0.0.0/0` from the server would not redirect all traffic.
+- **ESP runs in user space**: Android gives apps no access to kernel IPsec, so strongSwan encrypts
+  packets itself (`libipsec`) and exchanges them with the system through the `VpnService` TUN
+  interface.
+- **Routes are partly hard-coded**: `CharonVpnService` adds fixed subnets `10.80.82.0/24`,
+  `10.70.82.0/24`, `172.18.92.0/24` and `172.18.97.0/24`, with a Polish comment meaning "no audio
+  without this" (internal Orange media/IMS addresses).
+- **The P-CSCF address travels through every layer**: strongSwan requests the `P_CSCF_IP4_ADDRESS`
+  attribute in the IKE Configuration Payload (RFC 7651) and stores it in the `olp.pcscf.serverip`
+  setting. `vpnservice_builder.c` passes it to Java in `establish(String)`, and Java adds a `/32`
+  route for each address and stores the first one as `sSIPAddress`, which the SIP account then uses.
+- **Internet detection**: `WifiUtils` checks connectivity with a request to `https://google.com`.
+
+## 4. Account activation (provisioning)
+
+This is the most "operator-specific" and least standard part. The 3GPP standard assumes the phone
+authenticates with its SIM card (EAP-AKA in IKEv2 and IMS-AKA in SIP). A Google Play app has no
+access to the SIM card's cryptography, so Orange built its own mechanism:
+
+1. `ProvisioningRequest` sends `POST {APP_URL}activateRequest/` with the fields `imsi`, `imei` and
+   `csr` (a certificate signing request for an RSA 2048 key generated in the **AndroidKeyStore**).
+   The CSR is signed with `SHA256withRSA` and has the same subject for every user:
+   `CN=OrangeLabCert, O=Orange, OU=OrangeLabs`. So the user is identified by the `imsi` and `imei`
+   fields, not by the CSR itself. A curiosity: the CSR requests a `basicConstraints` extension with
+   `CA:TRUE`.
+2. The server returns a signed X.509 certificate in JSON, which goes into the Keystore.
+3. The server sends an SMS from the sender `WiFiCalling` in the format `…:number;sipPassword;vpnPassword`.
+   `SmsReceiver` only accepts SMS from that sender (with a fallback that reads
+   `content://sms/inbox`), and `ActivationComponentDefault.parseAndSaveSMS()` stores the MSISDN and
+   both passwords.
+4. There are also `newPassword/` and `newCertificate/` endpoints for renewing the passwords and the
+   certificate.
+
+Analogy: it works like signing up in a banking app with **device binding**. The device generates its
+own key and receives a certificate (a "trusted device"), and a second channel (SMS) proves you control
+the phone number. Here the passwords play the role of the SMS code.
+
+Why SMS rather than just the HTTP response? Because an SMS only reaches whoever actually holds the SIM
+card, so it ties the account to the card without access to the card's cryptography.
+
+## 5. IPsec tunnel to the ePDG (strongSwan)
+
+Production configuration (`SettingsApp`, `VpnProfileDataSource`, `res/values/strings-settings.xml`):
+
+| Parameter | Value |
+|---|---|
+| Gateway (ePDG) | `epdg.epc.mnc003.mcc260.pub.3gppnetwork.org` (FQDN per 3GPP TS 23.003; MCC 260 = Poland, MNC 03 = Orange) |
+| Remote ID | `ims` |
+| Local ID | `A<IMSI>@nai.epc.mnc003.mcc260.3gppnetwork.org` (in 3GPP the `0` prefix means EAP-AKA; here a non-standard `A` is used) |
+| Type | `ikev2-cert-eap`: two authentication rounds (RFC 4739), first EAP with the VPN password from SMS, then the client certificate. The server picks the EAP method from the built-in ones: MSCHAPv2 (hence `md4`), GTC, TLS, PEAP |
+| EAP identity | literally `username` (resource `user_name`). The VPN password is registered as an EAP secret for both `username` and the Local ID |
+| AAA identity | `C=PL, L=Warsaw, O=Orange, CN=cpar-kal-tb` (set in the production branch) |
+| Trusted CA | `res/raw/cert.crt`: `CN=SArootCA, O=Orange Polska` (2017–2037), passed to strongSwan as the only trusted certificate |
+| IKE proposal | only `aes256-sha256-prfsha256-modp2048` |
+| ESP proposal | only `aes256-sha256` (no PFS) |
+| MOBIKE | disabled (`no_mobike = TRUE`) |
+| IPv6 | disabled (no IPv6 virtual IP and no IPv6 P-CSCF attribute) |
+| MTU | 1500 |
+
+For comparison with OpenWrt, the equivalent in `swanctl.conf` would look roughly like this
+(illustrative only):
+
+```
+connections {
+  vowifi {
+    remote_addrs = epdg.epc.mnc003.mcc260.pub.3gppnetwork.org
+    vips = 0.0.0.0
+    proposals = aes256-sha256-prfsha256-modp2048
+    mobike = no
+    local-1 { auth = eap  id = A<IMSI>@nai.epc.mnc003.mcc260.3gppnetwork.org  eap_id = username
+              aaa_id = "C=PL, L=Warsaw, O=Orange, CN=cpar-kal-tb" }
+    local-2 { auth = pubkey  certs = client.pem }
+    remote  { auth = pubkey  id = ims  cacerts = SArootCA.pem }
+    children { ims { remote_ts = 0.0.0.0/0  esp_proposals = aes256-sha256 } }
+  }
+}
+```
+
+## 6. SIP/IMS telephony (pjproject)
+
+Account configuration (`sip/SipAccountData.java`, `SipSettings.java`, `SipLib.java`):
+
+- **Domain / realm**: `ims.mnc003.mcc260.3gppnetwork.org`
+- **IMPU** (`idUri`): `sip:+48<number>@ims.mnc003.mcc260.3gppnetwork.org`
+- **Digest username**: `<IMSI>a@ims.mnc003.mcc260.3gppnetwork.org`, password from SMS. The IMS-AKA
+  code (`PJSIP_CRED_DATA_EXT_AKA`) is commented out.
+- **Registrar/outbound proxy**: the first P-CSCF address received over IKE (`sSIPAddress`), e.g.
+  `sip:<P-CSCF>:5060;lr;hide`. If there is none, it falls back to `172.18.97.7` (production) or
+  `172.18.91.245` (test)
+- **Transport**: UDP (and TCP) on local port 6000, keep-alive every 15 s, registration for 3600 s
+- **IMS headers**: `P-Access-Network-Info: IEEE-802.11`,
+  `Accept-Contact: *;+g.3gpp.icsi-ref="urn%3Aurn-7%3A3gpp-service.ims.icsi.mmtel"` (MMTel service),
+  `P-Early-Media: supported`
+- **QoS**: DSCP `0x1A` (AF31) for SIP and `0x2E` (EF) for RTP
+- **Codecs**: priority AMR-WB > AMR > PCMA, everything else disabled
+- **User-Agent**: `VoWiFi_<version> <full pjsip version>`
+- PRACK (100rel) disabled, hold per RFC 3264, MWI disabled
+
+Analogy: if the IPsec tunnel is the "corporate VPN", then SIP REGISTER is like a `POST /login` with
+Basic/Digest auth to an internal API. The P-CSCF acts as the API gateway in front of the whole IMS.
+
+Other stack settings (`SipLib.java`): `setMaxCalls(1)`, so only one call at a time (no call waiting
+and no conference calls). The code tries to disable VAD (`setNoVad(true)`), but does it **after**
+`ep.libInit(epConfig)`, so the setting has no effect and VAD stays enabled by default (in PJSUA
+`no_vad` defaults to `false`). The virtual IP address from the tunnel
+(`CharonVpnService.sLockalAddress`) is set as the SIP transport's public address. The UDP transport
+listens on port 6000 and TCP on 6010.
+
+### Full flow from switching on to a call
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant A as App (Java)
+    participant C as libcharon (strongSwan)
+    participant E as ePDG
+    participant P as P-CSCF / IMS
+    U->>A: turns the service on
+    A->>A: VpnService.prepare() (VPN consent)
+    A->>C: initiate(profile: ikev2-cert-eap)
+    C->>E: IKE_SA_INIT (aes256-sha256-modp2048)
+    C->>E: IKE_AUTH: IDi=A<IMSI>@nai..., IDr=ims, CP(IP4, P-CSCF ×2)
+    E-->>C: gateway certificate and AUTH (not actually verified by the client)
+    C->>E: EAP, identity "username", VPN password from SMS
+    C->>E: second round: client certificate + AUTH (RFC 4739)
+    E-->>C: CP: virtual IP, P-CSCF address(es)
+    C->>A: establish("172.18.97.x,...") over JNI
+    A->>A: /32 routes to P-CSCF + fixed subnets, TUN for this app only
+    A->>P: REGISTER (Digest, P-Access-Network-Info: IEEE-802.11)
+    P-->>A: 401 → REGISTER with credentials → 200 OK
+    U->>A: dials a number in the regular dialer
+    A->>P: INVITE (AMR-WB/AMR/PCMA, Accept-Contact: mmtel)
+    P-->>A: 180/183 (+ P-Early-Media)
+    P-->>A: 200 OK → RTP inside the ESP tunnel
+```
+
+## 7. How the app behaves in practice
+
+### Taking over calls from the system dialer
+
+`CallReceiver` listens for `NEW_OUTGOING_CALL` with priority 100000. When the service is connected,
+it calls `setResultData(null)`, which **cancels** the cellular call, and places the same call over
+SIP instead. It works like a Spring filter (`OncePerRequestFilter`) that intercepts a request before
+it reaches the default controller. Exceptions (the call goes over the cellular network):
+
+- emergency numbers from a list (`ShortNumberInfo` from libphonenumber plus a Polish list: 999, 998,
+  997, … 19252, 19285, …), and 112 when the cellular network is available,
+- USSD codes (`*…#`),
+- a number the app itself handed to the native dialer (e.g. when the service is off); the
+  `numberToCallNativeDuringNextReceive` mechanism makes sure the app does not intercept its own call,
+- an ongoing cellular call.
+
+There is also a workaround for Sony phones on Android 5, which reported a wrong
+`CALL_STATE_OFFHOOK` state before `NEW_OUTGOING_CALL` (the `wrongCallState` flag).
+
+It works the other way too. When a cellular call comes in or goes out, the app puts ongoing VoWiFi
+calls on hold. Rejecting an incoming call sends `486 Busy Here`.
+
+After a call the app adds an entry to the **system call log** itself (`CallLogUtils`). On Android
+7.1+ it sets the `FEATURES_PULLED_EXTERNALLY` flag, and on older versions it writes `0x2`, which is
+the same value in both cases (that constant is `0x2`). Semantically the `FEATURES_WIFI` flag (`0x8`)
+would fit better, but it only arrived in Android 8.0.
+
+### State machine and WiFi quality
+
+`ConnectionState.updateState()` is a chain of conditions that derives a status (`CONNECTED`,
+`CONNECTING`, `CONNECTION_ERROR`, …) and an error (`NO_WIFI`, `WEAK_WIFI`, `NO_INTERNET_CONNECTION`,
+`VPN_CERT_OUT_OF_DATE`, `SIM_CHANGED`, `SIP_ERROR`, …) from the state of the VPN, WiFi, SIP, the
+certificate and the SIM card. The order of the checks resembles a Spring Boot Actuator health check,
+where the first red indicator decides the status.
+
+The WiFi signal thresholds (`WifiSignalLevel`) use **hysteresis**, like a thermostat:
+
+| Threshold | RSSI | Action |
+|---|---|---|
+| `CONNECTION_LEVEL` | > −79 dBm | connect to the service |
+| `DISCONNECTION_LEVEL` | < −81 dBm | disconnect, **unless a call is in progress** |
+| `WEAK_CALL` | < −81 dBm during a call | warning tone (at most every 4 s) |
+
+The 2 dB gap keeps the service from flapping at the edge of coverage. There is no handover of the
+call to VoLTE/2G/3G, because a Play Store app has no access to that. If WiFi drops during a call, the
+call ends.
+
+Internet check: `WifiUtils` connects to `https://google.com`, and the tunnel only starts once that
+succeeds. This is the usual protection against captive portals in hotels or airports.
+
+### Retries with backoff
+
+`RepeatStack` is a stack of intervals scheduled through `GcmNetworkManager` (tasks that only run with
+network access):
+
+- **activation**: 60 s, then 2× 300 s, 2× 3600 s, 10,800 s, 60 s,
+- **connecting to the service**: 10 s, 30 s, 60 s, 300 s.
+
+It is similar to `@Retryable` with an `ExponentialBackOffPolicy` in Spring Retry, except that the
+steps are written out by hand.
+
+### Storing secrets
+
+- The RSA 2048 key for the certificate is created in and stays in the **AndroidKeyStore** (it cannot
+  be exported). strongSwan signs with it over JNI (`getUserKey()` returns a Keystore key handle).
+- The VPN and SIP passwords are encrypted with a separate RSA key from the Keystore (alias
+  `OrangeKeyAlias`, `RSA/None/PKCS1Padding`) before being stored in `SharedPreferences`.
+- When requesting a new password (`newPassword/`), the app sends the **SHA-256 of the old VPN
+  password**, not the password itself.
+- The app tracks certificate validity locally: **96 days** from issuance. After that it requests a
+  new one on its own (`newCertificate/` with a new CSR).
+- A SIM change (an IMSI different from the one used at activation) produces a `SIM_CHANGED` error.
+  Removing the SIM turns the service off (`SIMCardReceiver`).
+
+### Staying alive
+
+- After SIP registration the service moves to the foreground (`startForeground` with a persistent
+  notification) and holds a `PARTIAL_WAKE_LOCK`. Otherwise Android would put the process to sleep and
+  incoming calls would not arrive.
+- Keep-alives: SIP UDP every 15 s, IKE (NAT-T) every 45 s, SIP re-registration every 3600 s.
+- `BootReceiver` does the opposite of what you would expect. If the service is off, it **kills its
+  own process** after the phone boots (`Process.killProcess`). If the service is on, it does nothing,
+  because starting the process (`App.onCreate`) already turns on network monitoring.
+
+### Audio
+
+`AudioManagerHelper` switches between `MODE_RINGTONE` → `MODE_IN_COMMUNICATION` → `MODE_NORMAL` and
+handles the speaker and Bluetooth headsets over SCO (`startBluetoothSco`). Early media (audio before
+the call is answered, e.g. an operator announcement) is controlled by the `P-Early-Media` header
+(RFC 5009) in 180/183 responses.
+
+### Contacts and the "T1000" search
+
+Contact search from the numeric keypad was written from scratch. The package is called `t9`, and the
+classes are `T1000Dictionary` and `T1000Entry` (a joke on T9 and the Terminator). The letter-to-digit
+mapping includes Polish characters (`ą`→2, `ł`→5, `ś`→7 and so on).
+
+## 8. Changes against upstream: strongSwan
+
+The base is exactly the tag [`5.5.3dr2`](https://github.com/strongswan/strongswan/tree/5.5.3dr2).
+Apart from files generated at build time (parsers, man pages, `build/`) and removed `.gitignore`
+files, **19 files** were changed:
+
+**Core (libcharon/libstrongswan)**
+
+| File | Change |
+|---|---|
+| `libcharon/plugins/p_cscf/p_cscf_handler.c` | Stores the received IPv4 P-CSCF addresses in the `olp.pcscf.serverip` setting (comma-separated list). **Always** requests the IPv4 P-CSCF attribute (twice), not only when enabled in the configuration. IPv6 is rejected. |
+| `libcharon/sa/ikev2/authenticators/pubkey_authenticator.c` | `process()` always returns `SUCCESS` (`//return status;`). **Verification of the gateway's AUTH signature is skipped.** |
+| `libstrongswan/credentials/credential_manager.c` | A self-signed certificate is treated as trusted (log message changed to "is TOTALLY trusted"), and a missing issuer also sets `trusted = TRUE`. |
+| `libstrongswan/credentials/auth_cfg.c` | Relaxed constraint checks (`complies()`): neither a mismatched identity (`IDENTITY`, `EAP_IDENTITY`, `AAA_IDENTITY`, `XAUTH_IDENTITY`) nor a mismatched authentication class causes a failure. In practice even the Remote ID `ims` is not enforced. |
+
+**Android frontend (`src/frontends/android/…/jni`)**
+
+| File | Change |
+|---|---|
+| `Android.mk` | BYOD disabled. Removed `chapoly`, `curve25519`, `eap-md5`. Added `md4`, `eap-peap`, `p-cscf` and a non-existent `disable-constraints` plugin. `-DNDEBUG -O2`. |
+| `Application.mk` | ABIs `armeabi armeabi-v7a arm64-v8a x86 x86_64 mips`, `android-18` |
+| `backend/android_service.c` | Fixed IKE and ESP proposals (see the table in section 5). No MOBIKE and no IPv6. Support for `connection.aaa_identity`. Order changed: EAP round first, then the certificate. |
+| `backend/android_creds.c/.h` | New function `olp_add_shared_from_cert()`: the password is added as a `SHARED_EAP` key for the Local ID |
+| `charonservice.c` | Logging silenced (`ANDROID_DEBUG_LEVEL -1`), 5 retransmissions instead of 3 |
+| `vpnservice_builder.c` | Java's `establish()` receives a string with the P-CSCF addresses |
+| `logic/CharonVpnService.java`, `ui/MainActivity.java`, `build.gradle` | adjustments for the above and for newer Build Tools |
+
+Note: the package does not include the fixes from the final 5.5.3 release (2017-05-29), among them
+**CVE-2017-9022** (DoS in the `gmp` plugin) and **CVE-2017-9023** (DoS in the ASN.1 parser used by
+the `x509` plugin). The plugin list in `Android.mk` contains neither `gmp` nor `x509` (certificates
+are parsed by the `openssl` plugin), so this build does not load the vulnerable plugins. According to
+[strongSwan's advisory](https://strongswan.org/blog/2017/05/30/strongswan-vulnerability-(cve-2017-9023).html),
+installations without the `x509` plugin are not vulnerable to CVE-2017-9023.
+
+## 9. Changes against upstream: pjproject
+
+The base is SVN trunk r5603. The closest GitHub equivalent is commit
+[`cb37176`](https://github.com/pjsip/pjproject/commit/cb37176f10d963b4186c50ca7f1f7bce9afafa8f)
+(2017-06-08). Ignoring `$Id$` keywords and line endings, **15 files** were changed:
+
+| Area | File | Change |
+|---|---|---|
+| Codecs | `pjmedia-codec/types.h`, `opencore_amr.c` | Fixed payload type numbers for Orange's network: AMR (octet-align) = **96**, AMR-WB (octet-align) = **107**, AMR = 118, AMR-WB = 116. A second pair of "OLP" codec instances with `octet-align=1`. Unused L16 disabled. |
+| DTMF | `pjmedia/endpoint.c` | `telephone-event` on fixed PTs **110** (8 kHz) and **111** (16 kHz, for AMR-WB) |
+| SIP | `pjsip/sip_msg.c` | A `;transport=<UDP\|TCP>` parameter (upper case) is appended to every `Via` header, e.g. `Via: SIP/2.0/UDP 10.x.x.x:6000;rport;transport=UDP;branch=…`. The condition `transport.slen >= 0` is always true, and the buffer space check (`size < 14`) ignores the length of the transport name. |
+| SIP | `sip_dialog.c`, `sip_reg.c` | Fixed initial CSeq (`1` in dialogs, `0` in REGISTER) instead of a random one |
+| Unique identifiers | `guid_android.c`, `os_core_unix.c`, `guid.h`, `os.h` | `pj_generate_unique_string()` calls the Java class `pl.orangelabs.wificalling.util.UUID`, which returns `OWCAppSm<version>_@` + a random UUID. The result is truncated to 36 characters (`PJ_GUID_STRING_LENGTH`), so only part of the UUID survives. The same generator produces the Call-ID, From/To tags, the Via `branch` parameter and the Digest `cnonce`. The `@` character is not a valid token character in RFC 3261, yet it ends up in tags and `branch`. `JNI_OnLoad` caches the ClassLoader so that `FindClass` works from native threads. The declared function `O_ChangeCallId()` has no implementation anywhere. |
+| Audio | `android_jni_dev.c` | Microphone source `6` (in Android that is `VOICE_RECOGNITION`) instead of `7` (`VOICE_COMMUNICATION`), although the comment says otherwise. Probably a workaround for echo canceller problems on some devices. |
+| Diagnostics | `pjmedia/stream.c` | `TRACE_JB 1`: tries to write a jitter buffer trace to `<stream name>.csv`. The path prefix is empty, so on Android (current directory `/`) the write most likely fails and only a log entry remains. |
+| Build | `configure-android`, `config.h` | `-O2 -DNDEBUG`, `-g` stripped, a hard-coded developer path `/media/cookie/sip/pjsip/trunk/...`, version `.5603` |
+| SWIG | `pjsip-apps/src/swig/java/android/jni/*.mk` | New files for building `libpjsua2.so` (gnustl, android-16) |
+
+Analogy: a PT (payload type) in SDP is like a **field tag in a binary protocol**. If the other side
+(here, Orange's IMS network) expects AMR-WB under number 107, a client sending 99 "speaks the same
+language under the wrong label". Hence the hard-coded numbers.
+
+## 10. Security observations
+
+This describes the 2017 version and is for documentation purposes.
+
+1. **No authentication of the ePDG gateway.** The changes in `pubkey_authenticator.c`,
+   `credential_manager.c` and `auth_cfg.c` make the client accept any signature, any certificate
+   (including self-signed ones) and any identity from the server. In practice it is like an HTTPS
+   client with a `TrustManager` that accepts everything and a `HostnameVerifier` that returns `true`.
+   Traffic is encrypted, but there is no assurance **who** is on the other end. The app does bundle
+   Orange Polska's `SArootCA` certificate as a trusted CA, but these changes make it irrelevant. The
+   intent is confirmed by a comment in `CharonVpnService.getTrustedCertificates()`:
+   `//olp/ currently we don't use root CA and trust our self-signed cert automatically`.
+   An attacker on the same WiFi network could impersonate the ePDG and see the client's identity
+   (containing the IMSI) and the EAP exchange. If the server picks EAP-MSCHAPv2, a captured response
+   could be attacked offline. MSCHAPv2 does require the server to prove it knows the password,
+   though, so impersonation alone does not yet give access to the SIP traffic.
+2. **The SMS with the passwords is recognised only by its sender name** `WiFiCalling`. An
+   alphanumeric SMS sender is not authenticated, and the app stores the number and passwords from
+   every such SMS regardless of the activation state (`onSMSHasCame()` → `parseAndSaveSMS()`). A
+   spoofed SMS could therefore overwrite the stored data and break the service, although it does not
+   give access to someone else's account.
+3. **Memory bug in `olp_save_pcscf_server_ip()`**: `malloc(addr.len)` (4 bytes) followed by
+   `strcpy()` from a binary IP address. `strcpy` copies up to the first `0x00` byte, so it can write
+   past the buffer or truncate an address that contains a `0` octet. `snprintf("%H")` from the
+   strongSwan API or `inet_ntop` would be correct. In addition, `%d` on a `char` gives negative
+   numbers for octets >127 on platforms where `char` is signed (x86); on ARM `char` is unsigned by
+   default.
+4. **Missing CVE fixes** in strongSwan (section 8), although this build does not load the vulnerable
+   plugins.
+5. **Weaker authentication than the 3GPP standard**: passwords from SMS and SIP Digest MD5 instead of
+   SIM-based AKA. This follows from the limits of a Play Store app rather than from negligence.
+6. **IMEI and IMSI are sent** in activation requests, the app reads the SMS inbox, and it requests
+   broad permissions (including `PROCESS_OUTGOING_CALLS`, `READ_CALL_LOG`, `CAPTURE_AUDIO_OUTPUT`).
+   The last one is a system permission that Android does not grant to Play Store apps anyway.
+7. HTTPS host verification in `UrlLoader` checks the certificate against a fixed `*.orange.pl`
+   rather than the actual host name. Not a vulnerability, but an unusual pattern.
+8. **112 dialled in the app without a cellular network.** When the modem is in the `IN_SERVICE` or
+   `EMERGENCY_ONLY` state, 112 goes through the native dialer. In every other state (e.g. airplane
+   mode with WiFi on, or no coverage) `SipService.makeCall()` routes 112 to
+   `call112EmergencyNumber()`, which is empty in this version of the code
+   (`// TODO: 22.05.17 write handle call to 112`), and shows the call screen with `callId = -1`.
+   112 dialled in the system dialer is handled by Android itself. The Google Play description only
+   says emergency numbers are handed over to the cellular network, so this is consistent with it,
+   but 112 will not work over WiFi.
+9. **Typo in early media handling**: the constant `EARLY_MEDIA_RECEIVE_ONLY = "recevonly"` instead of
+   `recvonly` (RFC 5009). That branch of the condition never runs.
+10. Crash reports (`ExceptionHandler` → `LogOperations.SaveToFile(LogType.CRASH)`) are written to a
+   file, and the app has permission to write to external storage. App logging and full pjsip logs
+   (level 6) are only enabled in the developer build (`LOGGING_ENABLED = DEV_MODE`), but the jitter
+   buffer trace (`TRACE_JB`) in pjproject is always on.
+11. Minor: fixed CSeq, a Fabric/Crashlytics API key in the manifest. The files
+    `vProd/res/raw/cert_key` and `cert_x509` are empty, so no keys leaked.
+
+## 11. Licensing and GPL compliance
+
+- **strongSwan**: GPLv2+ (with exceptions for some files). The Android frontend that `CharonVpnService`
+  comes from is also GPLv2+.
+- **pjproject**: GPLv2+ or a commercial licence from Teluu. Publishing the code suggests Orange used
+  the GPL option.
+- **Orange's app**: the file headers say **GPLv2+** (with the template phrase "along with Foobar"
+  left in), while `res/raw/licenses.html` in the app says **GPLv3+**. That is inconsistent, but both
+  are compatible with the GPLv2+ libraries.
+- **Completeness of the "Corresponding Source"** (GPLv2 §3, GPLv3 §1) is questionable:
+  - no `build.gradle`, `settings.gradle` or definitions of the `BuildConfig` fields (`APP_URL`,
+    `CONFIG_PROD`, `CONFIG_*`), i.e. no "scripts used to control compilation",
+  - `aarDependencies/logs-release.aar` (package `pl.orangelabs.log`) is only provided in binary form,
+  - the sources of the native libraries are in the package (`libandroidbridge` in the strongSwan
+    tree, `libpjsua2` in pjproject), but there is no way to build them and bundle them with the app,
+    and the OpenSSL and opencore-amr sources the build needs are missing,
+  - opencore-amr is Apache 2.0, which the FSF considers incompatible with GPLv2-only. Here the
+    libraries are "v2 or later", so choosing GPLv3 resolves that.
+
+This is not legal advice, just a list of what is missing to rebuild the APK from this package.
+
+## 12. Trivia
+
+- Polish comments in production code (`//bez tego nie ma dźwięku`, "no audio without this").
+- A path from a developer's machine in `configure-android`: `/media/cookie/sip/pjsip/trunk/...`.
+  "Cookie" also appears in `@author` tags of the Java classes and in paths in strongSwan's
+  `dex-cache/cache.xml` (`/home/cookie/new/strongswan/...`).
+- The Gradle profiles in the strongSwan tree (`src/frontends/android/build/android-profile/`) are
+  dated 2017-03-03 to 2017-06-12 and reveal the environment: JDK `1.8.0_112-release` (bundled with
+  Android Studio) and Linux kernel `3.19.0-32-generic`. The oldest profiles predate the `5.5.3dr2`
+  tag (2017-05-08), so work on the VPN part probably started on an earlier strongSwan version and
+  was later moved to the newer one.
+- The `Activation.puml` diagram is an untouched PlantUML template ("Alice → Bob").
+- `MainActivityTest` (716 lines) is registered in the production manifest.
+- The `HuaweiProtect` class opens the "protected apps" screen in Huawei System Manager and asks the
+  user to add the app, so the system does not kill its background services.
+- Guard against use outside Orange: `Utils` checks that the IMSI starts with `26003`.
+- The test environment is visible in the code: gateway `217.116.100.1`, Remote ID `ims.test`, P-CSCF
+  `172.18.91.245`, route `172.18.91.240/28`. Test credentials come from `BuildConfig` fields
+  (`CONFIG_IMSI`, `CONFIG_IPSEC_PASS`, `CONFIG_SIP_PASS`) that are not in the package, and the test
+  `cert_key` and `cert_x509` files are empty.
+- Leftovers from the strongSwan app remain in the code: the `ImcState` and `RemediationInstruction`
+  classes and the `IKEV2_BYOD_EAP` type (BYOD/TNC), even though BYOD is disabled in the build.
+- `ActivityClear` is a transparent activity that exists only to show the system VPN consent dialog
+  (`VpnService.prepare()` requires an Activity). It also increments an attempt counter
+  (`KEY_VPN_TRY_COUNTER`). After a VPN authentication error, `ConnectionService.handleVPNError()`
+  retries starting the tunnel only while the counter is below 2 (`VPN_AUTH_FAILD_COUNTER`).
+- `SIMCardReceiver` reads the SIM state from the undocumented `"ss"` extras key of the
+  `SIM_STATE_CHANGED` intent.
+- The `pl.orangelabs.log` logger (only available as an `.aar`) has its own `ActivityLogs` screen,
+  reachable from the test `MainActivityTest`.
+- In `configure-android` the pattern `|\-g` was added to `IGNORE_CFLAGS` without a backslash before
+  `|`, so in plain `grep` it does not work as an alternative. Hence the extra manual condition
+  `if test "$i" = "-g"; then echo "-g now"`.
+- The `disable-constraints` plugin listed in `Android.mk` does not exist in the strongSwan tree.
+  Probably a trace of an earlier approach that was eventually replaced by the manual change in
+  `auth_cfg.c`.
+- Emergency numbers and USSD codes are handed over to the native dialer and the cellular network
+  (`CallReceiver`, `OLPPhoneNumberUtils`). For 112 this only happens when the cellular network is
+  available (see section 10, item 8).
+
+## 13. How to reproduce the comparisons
+
+```bash
+# strongSwan: exactly tag 5.5.3dr2
+git clone --depth 1 --branch 5.5.3dr2 https://github.com/strongswan/strongswan /tmp/ss
+diff -rq /tmp/ss strongswan_release/strongswan_release | grep -v gitignore
+
+# pjproject: trunk from June 2017 (SVN r5603 ≈ git cb37176)
+git clone https://github.com/pjsip/pjproject /tmp/pj && git -C /tmp/pj checkout cb37176
+diff -rq --strip-trailing-cr -I '\$Id' -I '\$Revision' /tmp/pj pjproject/pjproject | grep -v '\.git'
+```
+
+---
+
+*Analysis prepared in December 2026 from the contents of this repository (a copy of
+`WiFiCalling_src.zip`).*
