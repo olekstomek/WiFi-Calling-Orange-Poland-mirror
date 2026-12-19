@@ -350,7 +350,7 @@ steps are written out by hand.
 - After SIP registration the service moves to the foreground (`startForeground` with a persistent
   notification) and holds a [`PARTIAL_WAKE_LOCK`](#g-foreground-service). Otherwise Android would put the process to sleep and
   incoming calls would not arrive.
-- Keep-alives: SIP UDP every 15 s, IKE ([NAT-T](#g-nat-t)) every 45 s, SIP re-registration every 3600 s.
+- Keep-alives: SIP UDP every 15 s, [NAT-T](#g-nat-t) (UDP 4500) every 45 s, SIP re-registration every 3600 s.
 - `BootReceiver` does the opposite of what you would expect. If the service is off, it **kills its
   own process** after the phone boots (`Process.killProcess`). If the service is on, it does nothing,
   because starting the process (`App.onCreate`) already turns on network monitoring.
@@ -746,8 +746,9 @@ to its entry. Entries are grouped by topic and sorted alphabetically within each
   specifications are the source of the ePDG name (TS 23.003), the NAI format and the IMS headers
   that the app imitates.
 - <a id="g-captive-portal"></a>**Captive portal**. A WiFi login page (hotel, airport) that
-  intercepts traffic until the user accepts something. Here: this is why the app checks that
-  `https://google.com` works before it brings up the tunnel.
+  intercepts traffic until the user accepts something. Here: before it brings up the tunnel, the app
+  checks that `https://google.com` works. This detects a missing Internet connection and, in many
+  cases, a captive portal the user has not logged in to yet.
 - <a id="g-handover"></a>**Handover**. Moving an ongoing call from one network to another (e.g.
   from WiFi to LTE) without dropping it. Here: it does not exist, because the app has no access to
   the modem. Losing WiFi ends the call.
@@ -756,7 +757,7 @@ to its entry. Entries are grouped by topic and sorted alphabetically within each
   with Orange's IMS over SIP inside the IPsec tunnel.
 - <a id="g-mcc-mnc"></a>**MCC / MNC** (*Mobile Country Code / Mobile Network Code*). The country
   and network codes that start the IMSI and make up the 3GPP domain names. Here: MCC 260 is Poland
-  and MNC 03 is Orange, hence `mnc003.mcc260` in the addresses and the check for the IMSI prefix
+  and MNC 03 is Orange (3GPP domain names pad the MNC to three digits), hence `mnc003.mcc260` in the addresses and the check for the IMSI prefix
   `26003`.
 - <a id="g-mgw"></a>**MGW** (*Media Gateway*). A node that carries and, if needed, transcodes media
   streams between networks, e.g. between IMS and the classic mobile network. Here: it appears in
@@ -793,9 +794,10 @@ to its entry. Entries are grouped by topic and sorted alphabetically within each
   ePDG that actually checks EAP and decides on access. Here: the app sets the expected AAA identity
   `C=PL, L=Warsaw, O=Orange, CN=cpar-kal-tb`, but the patch in `auth_cfg.c` means it is not
   checked.
-- <a id="g-aka"></a>**AKA** (*Authentication and Key Agreement*). The 3GPP mechanism in which the
-  network and the USIM application on the card authenticate each other using a shared key stored on
-  the card. The key never leaves it. Here: an ordinary Google Play app has no access to these card
+- <a id="g-aka"></a>**AKA** (*Authentication and Key Agreement*, 3GPP TS 33.102). The 3GPP mechanism
+  in which the network and the USIM application on the card authenticate each other using a shared
+  key K, stored on the card and in the operator's authentication centre (AuC/HSS). The key never
+  leaves the card. Here: an ordinary Google Play app has no access to these card
   functions, so AKA is not used at all.
 - <a id="g-ca"></a>**CA** (*Certificate Authority*). An issuer of certificates. A trusted root CA
   certificate is the point from which a certificate chain is checked. Here: Orange Polska's
@@ -804,14 +806,15 @@ to its entry. Entries are grouped by topic and sorted alphabetically within each
   the public key and subject data, signed with the private key and sent to a CA. Here: the app
   creates one for an RSA 2048 key in the Android Keystore, always with the same subject
   `CN=OrangeLabCert`, and sends it together with the IMSI and IMEI.
-- <a id="g-digest"></a>**Digest (MD5)** (*HTTP Digest Authentication*, in SIP per RFC 3261). The
-  server answers `401` with a one-time `nonce`, and the client sends back an MD5 hash of the
-  username, password and `nonce` instead of the password itself. Here: this is how the app registers
+- <a id="g-digest"></a>**Digest (MD5)** (*HTTP Digest Authentication*, RFC 2617, in SIP per
+  RFC 3261). The server answers `401` with a one-time `nonce`, and the client sends back an MD5 hash
+  instead of the password itself: computed from the username, realm and password, the `nonce`, and
+  the request's method and URI. Here: this is how the app registers
   with Orange's IMS, using the SIP password from the SMS.
 - <a id="g-eap"></a>**EAP** (*Extensible Authentication Protocol*, RFC 3748). A container for
   different authentication methods, carried among others in IKEv2 and 802.1X (WPA2-Enterprise).
   Here: the first IKE_AUTH round, with the VPN password from the SMS. The server picks the method.
-- <a id="g-eap-aka"></a>**EAP-AKA** (RFC 4187, newer variant EAP-AKA'). AKA wrapped in EAP. It is the
+- <a id="g-eap-aka"></a>**EAP-AKA** (RFC 4187, newer variant EAP-AKA' in RFC 5448). AKA wrapped in EAP. It is the
   standard way a phone with native VoWiFi authenticates to the ePDG with its SIM card. Here: absent.
   A client certificate and EAP with the password from the SMS take its place.
 - <a id="g-eap-gtc"></a>**EAP-GTC** (*Generic Token Card*). An EAP method in which the client sends a
@@ -838,11 +841,12 @@ to its entry. Entries are grouped by topic and sorted alphabetically within each
 - <a id="g-local-remote-id"></a>**Local ID / Remote ID**. IKE identities: one's own (IDi) and the
   one expected from the other side (IDr). Here: the Local ID is an NAI with the IMSI, and the Remote
   ID is `ims`, which nobody checks after the patch.
-- <a id="g-msisdn"></a>**MSISDN** (*Mobile Station ISDN Number*). The subscriber's phone number.
+- <a id="g-msisdn"></a>**MSISDN** (*Mobile Subscriber ISDN Number* per 3GPP TS 23.003, in older
+  documents *Mobile Station International ISDN Number*). The subscriber's phone number.
   Here: it arrives in the activation SMS and goes into the IMPU `sip:+48<number>@…`.
 - <a id="g-nai"></a>**NAI** (*Network Access Identifier*, RFC 7542). An identity in the form
-  `user@realm`, used e.g. in EAP. In 3GPP WiFi access it looks like `0<IMSI>@nai.epc.…`, where `0`
-  means EAP-AKA. Here: the Local ID `A<IMSI>@nai.epc.…` imitates this format with a non-standard
+  `user@realm`, used e.g. in EAP. For 3GPP packet core access from outside 3GPP (e.g. over WiFi and
+  an ePDG) it looks like `0<IMSI>@nai.epc.…` (TS 23.003), where `0` means EAP-AKA and `6` EAP-AKA'. Here: the Local ID `A<IMSI>@nai.epc.…` imitates this format with a non-standard
   `A` prefix.
 - <a id="g-self-signed"></a>**Self-signed certificate**. A certificate issued by itself, without a
   CA. Normally it is not trusted unless added explicitly. Here: the patch in
@@ -864,8 +868,9 @@ to its entry. Entries are grouped by topic and sorted alphabetically within each
   through networks it does not trust (e.g. home WiFi). It terminates IPsec tunnels from phones and
   lets them into the operator's packet network and on to IMS. Here:
   `epdg.epc.mnc003.mcc260.pub.3gppnetwork.org`, to which strongSwan sets up the IKEv2 tunnel.
-- <a id="g-esp"></a>**ESP** (*Encapsulating Security Payload*). The part of IPsec that encrypts and
-  authenticates the actual data packets. Here: it runs in user space (`libipsec`), wrapped in
+- <a id="g-esp"></a>**ESP** (*Encapsulating Security Payload*, RFC 4303). The part of IPsec that
+  encrypts the actual data packets and protects their integrity (here with HMAC-SHA256, not a
+  signature). Here: it runs in user space (`libipsec`), wrapped in
   UDP 4500, with the `aes256-sha256` proposal and no PFS.
 - <a id="g-ikev2"></a>**IKEv2** (*Internet Key Exchange v2*, RFC 7296). The protocol that sets up
   IPsec: it negotiates algorithms, authenticates the peers and exchanges keys over UDP 500/4500. The
@@ -877,7 +882,8 @@ to its entry. Entries are grouped by topic and sorted alphabetically within each
   tunnel to a new IP address without setting it up again, e.g. after switching WiFi networks. Here:
   disabled.
 - <a id="g-nat-t"></a>**NAT-T** (*NAT Traversal*, RFC 3948). Wrapping ESP in UDP 4500 with keep-alive
-  packets so that IPsec gets through a home router's NAT. Here: IKE keep-alive every 45 s.
+  packets so that IPsec gets through a home router's NAT. Here: UDP encapsulation is forced
+  (`libipsec` requires it), and NAT keep-alive packets go out every 45 s (`charon.keep_alive`).
 - <a id="g-pfs"></a>**PFS** (*Perfect Forward Secrecy*). A fresh Diffie-Hellman exchange for every
   ESP key, so that leaking one key does not expose traffic encrypted with others. Here: disabled in
   the ESP proposal.
@@ -907,8 +913,8 @@ to its entry. Entries are grouped by topic and sorted alphabetically within each
 - <a id="g-amr-wb"></a>**AMR-WB** (*AMR Wideband*, G.722.2). A wideband speech codec (16 kHz), known
   as "HD Voice". Here: the app's preferred codec.
 - <a id="g-dscp"></a>**DSCP / QoS** (*Differentiated Services Code Point*). A priority marker in the
-  IP header that routers can act on. EF (46) is the class for voice, and AF31 (26) is often used for
-  signalling. Here: `0x2E` (EF) for RTP and `0x1A` (AF31) for SIP.
+  IP header that routers can act on. EF (46) is the class for voice. AF31 (26) is used for
+  signalling in practice, although RFC 4594 recommends CS5 (40) for it. Here: `0x2E` (EF) for RTP and `0x1A` (AF31) for SIP.
 - <a id="g-dtmf"></a>**DTMF / telephone-event** (*Dual-Tone Multi-Frequency*). Touch-tone dialling
   tones (e.g. in a hotline menu). In RTP they are sent as `telephone-event` events (RFC 4733).
   Here: on fixed PTs 110 (8 kHz) and 111 (16 kHz).
@@ -938,7 +944,7 @@ to its entry. Entries are grouped by topic and sorted alphabetically within each
   its requests. Here: the P-CSCF plays both roles.
 - <a id="g-rtp"></a>**RTP** (*Real-time Transport Protocol*, RFC 3550). Carries audio samples in UDP
   packets with a sequence number and a timestamp. Here: the call audio, inside the ESP tunnel.
-- <a id="g-sdp"></a>**SDP** (*Session Description Protocol*). The session description in the body of
+- <a id="g-sdp"></a>**SDP** (*Session Description Protocol*, RFC 8866, formerly RFC 4566). The session description in the body of
   `INVITE` and its answer: addresses, ports, codecs and their PT numbers. The peers exchange an
   offer and an answer (RFC 3264, also used to put a call on hold). Here: the app offers AMR-WB, AMR
   and PCMA in it.
@@ -954,7 +960,7 @@ to its entry. Entries are grouped by topic and sorted alphabetically within each
 - <a id="g-softphone"></a>**Softphone**. A program that works as a phone on a computer or smartphone
   and calls over SIP. Here: the app is a softphone, but its tunnel to the ePDG makes it closer to
   native VoWiFi (section 14).
-- <a id="g-srtp"></a>**SRTP** (*Secure RTP*). RTP with encryption and integrity protection. Here:
+- <a id="g-srtp"></a>**SRTP** (*Secure Real-time Transport Protocol*, RFC 3711). RTP with encryption and integrity protection. Here:
   only in the description of Plus's Calling+. Orange's app does not need SRTP, because the IPsec
   tunnel encrypts all traffic.
 - <a id="g-vad"></a>**VAD** (*Voice Activity Detection*). Detecting silence so that full packets are
@@ -1011,8 +1017,9 @@ to its entry. Entries are grouped by topic and sorted alphabetically within each
 
 ### Licences, sources and archives
 
-- <a id="g-corresponding-source"></a>**Corresponding Source**. A GPL term: the complete source
-  needed to build the program, including the scripts that control compilation. Here: the package
+- <a id="g-corresponding-source"></a>**Corresponding Source**. A GPLv3 term: the complete source
+  needed to build the program, including the scripts that control compilation. GPLv2 requires the
+  same under the name *complete source code* ("plus the scripts used to control compilation"). Here: the package
   lacks the Gradle files, `BuildConfig` and the sources of `logs-release.aar` (section 11).
 - <a id="g-cve"></a>**CVE** (*Common Vulnerabilities and Exposures*). A public vulnerability
   identifier, e.g. `CVE-2017-9023`. DoS (*Denial of Service*) is an attack that takes a service
