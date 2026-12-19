@@ -88,7 +88,7 @@ publishing and archiving (e.g. in Software Heritage) in mind:
   with local paths, and 51 Gradle build profiles (`android-profile/*.rawproto`).
 - Test passwords are not hard-coded; they come from `BuildConfig` fields that are not in the
   package. The code does contain private (RFC 1918) IP addresses of Orange's test and production
-  networks (sections 3, 6 and 13) and a Fabric/Crashlytics API key. That key is a public app
+  networks (sections 3, 6 and 14) and a Fabric/Crashlytics API key. That key is a public app
   identifier embedded in every APK, not a secret, and Fabric itself was shut down in 2020.
 
 ## 3. How it works: architecture
@@ -527,8 +527,9 @@ customer forum. Dates from the code and the ZIP come from this repository.
 
 | Date | Event | Source |
 |---|---|---|
-| 2016-11-07 | Earliest `Created by … on 07.11.16` tag in the app's Java classes. The tags run up to 2017-06 | code (`model/CallLogsContentObserver.java`) |
-| 2017-02-27 | Orange starts native WiFi Calling (also for nju mobile), only in Poland and at first only on the Samsung Galaxy S7/S7 edge with Orange firmware | [Antyweb](https://antyweb.pl/wifi-calling-w-orange-i-nju-mobile) |
+| 2015-01-28 | Oldest `Created by … on 2015-01-28` tag in the app's Java classes (`ctrl/EditTextNoKeyboard.java`). Only 4 helper classes date from 2015 (also `PhoneNumber`, `OLPPhoneNumberUtils`, `BroadcastHelper`), so they were probably carried over from an earlier project | code |
+| 2016-08-12 | Oldest classes of the SIP core (`sip/SipLib`, `SipAccount`, `SipSettings` and others), more than 2 months before Play's native VoWiFi. The remaining `Created by` tags run up to 2017-06-01 | code |
+| 2017-02-27 | Orange starts native WiFi Calling (also for nju mobile), at first only on the Samsung Galaxy S7/S7 edge with Orange firmware. Prepaid and nju mobile only in Poland for now | [Antyweb](https://antyweb.pl/wifi-calling-w-orange-i-nju-mobile) |
 | 2017-07-21 | `WiFiCalling_src.zip` and `vowifi-app.7z` are packed (ZIP timestamps, HTTP `Last-Modified`): the GPL source is ready **5 days before** the app's release | this repository, section 2 |
 | 2017-07-26 | The app appears on Google Play as `pl.orange.vowifi`: Android 5.0+, an Orange SIM, not for phones that already have built-in WiFi Calling (e.g. Galaxy S6/S7/S8), prepaid not usable abroad. At that point 35.5 thousand Orange customers had used WiFi Calling | [Orange press blog](https://biuroprasowe.orange.pl/blog/wifi-calling-dla-prawiekazdego-androida-w-orange/), [GSMONLINE](https://gsmonline.pl/artykuly/wifi-calling-aplikacja-android-orange-jak-korzystac), [Tabletowo](https://www.tabletowo.pl/2017/07/26/wifi-calling-orange-dla-kogo-jak-skorzystac/) |
 | ~2017-09-29 | Version 1.12 ("on Friday we released version 1.12", forum post of 2017-10-02) | [Nasz Orange forum](https://nasz.orange.pl/t5/Sie%C4%87-i-dost%C4%99pno%C5%9B%C4%87-us%C5%82ug/archiwum-Aplikacja-WiFi-Calling-nie-dzia%C5%82a/td-p/47374/page/3) |
@@ -577,12 +578,12 @@ What the press and Orange's pages say, set against the code:
 | Play | from 2016-10-20, first in Poland: Galaxy S6/S7, Xperia XZ, several LG models; on Android switched on with one free SMS | none found | [CHIP](https://www.chip.pl/2016/10/wi-fi-calling-trafia-do-polski), [play.pl](https://www.play.pl/play-expert/newsy/play-pierwszym-operatorem-w-polsce-z-obsluga-prawdziwego-wi-fi-calling) |
 | T-Mobile | from 2016-11-17, launched together with VoLTE, at first only on the Galaxy S6/S6 edge | none found | [Antyweb](https://antyweb.pl/t-mobile-wprowadza-jednoczesnie-vowifi-i-volte) |
 | Orange | from 2017-02-27, at first only on the Galaxy S7/S7 edge with Orange firmware | 2017-07-26 to 2020-02-20: this app (plus a separate nju mobile version) | see the table above |
-| Plus | not at launch | after about 4 years of public tests, opened to all customers on 2019-11-18 as the Calling+ app ("Polkomtel WiFi Calling"); "Aplikacyjne Wi-Fi Calling+" ended on 2024-02-08 | [Antyweb](https://antyweb.pl/po-4-latach-testow-plus-udostepnia-wifi-calling-dla-wszystkich-chetnych), [Telepolis](https://www.telepolis.pl/wiadomosci/plus-aplikacyjne-wifi-calling-zamkniecie) |
+| Plus | not at launch; according to Telepolis, by January 2024 Plus already offered Wi-Fi Calling+ without an extra app | after about 4 years of public tests, opened to all contract customers on 2019-11-18 as the Calling+ app ("Wi-Fi Calling+" in Telepolis); "Aplikacyjne Wi-Fi Calling+" ended on 2024-02-08 | [Antyweb](https://antyweb.pl/po-4-latach-testow-plus-udostepnia-wifi-calling-dla-wszystkich-chetnych), [Telepolis](https://www.telepolis.pl/wiadomosci/plus-aplikacyjne-wifi-calling-zamkniecie) |
 
 Play and T-Mobile went native from the start. Their launch articles stress that no extra app is
 needed, and none of the sources checked mentions a VoWiFi app of theirs. That is an absence of
 evidence rather than proof, but nothing points the other way. Orange is the only operator that did
-both: native first, then the app for phones without built-in support. Plus started with an app.
+both: native first, then the app for phones without built-in support. Plus started with an app and only added native VoWiFi later.
 
 ## 13. The nju mobile app (APK 1.13)
 
