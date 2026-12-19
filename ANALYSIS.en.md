@@ -22,8 +22,9 @@ exactly what was changed compared with their official versions.
 9. [Changes against upstream: pjproject](#9-changes-against-upstream-pjproject)
 10. [Security observations](#10-security-observations)
 11. [Licensing and GPL compliance](#11-licensing-and-gpl-compliance)
-12. [Trivia](#12-trivia)
-13. [How to reproduce the comparisons](#13-how-to-reproduce-the-comparisons)
+12. [The app's lifecycle in the press](#12-the-apps-lifecycle-in-the-press)
+13. [Trivia](#13-trivia)
+14. [How to reproduce the comparisons](#14-how-to-reproduce-the-comparisons)
 
 ---
 
@@ -86,7 +87,7 @@ publishing and archiving (e.g. in Software Heritage) in mind:
   with local paths, and 51 Gradle build profiles (`android-profile/*.rawproto`).
 - Test passwords are not hard-coded; they come from `BuildConfig` fields that are not in the
   package. The code does contain private (RFC 1918) IP addresses of Orange's test and production
-  networks (sections 3, 6 and 12) and a Fabric/Crashlytics API key. That key is a public app
+  networks (sections 3, 6 and 13) and a Fabric/Crashlytics API key. That key is a public app
   identifier embedded in every APK, not a secret, and Fabric itself was shut down in 2020.
 
 ## 3. How it works: architecture
@@ -309,7 +310,7 @@ The WiFi signal thresholds (`WifiSignalLevel`) use **hysteresis**, like a thermo
 |---|---|---|
 | `CONNECTION_LEVEL` | > −79 dBm | connect to the service |
 | `DISCONNECTION_LEVEL` | < −81 dBm | disconnect, **unless a call is in progress** |
-| `WEAK_CALL` | < −81 dBm during a call | warning tone (at most every 4 s) |
+| `WEAK_CALL` | < −81 dBm during a call | warning vibration (`makeVibrateTone()`, at most every 4 s) |
 
 The 2 dB gap keeps the service from flapping at the edge of coverage. There is no handover of the
 call to VoLTE/2G/3G, because a Play Store app has no access to that. If WiFi drops during a call, the
@@ -376,7 +377,7 @@ only in line endings. In addition, 11 upstream files are missing from Orange's Z
 vectors `test_vectors/sha3.c` and `sha3_shake.c` and 9 recipes in `testing/scripts/recipes/`
 (none of them is used in the Android build). The neighbouring tags give more differences:
 `5.5.2` 32 files, `5.5.3dr1` 27, `5.5.3dr2` 18 (16 + 2 symlinks), `5.5.3` 235
-(`diff -rq --strip-trailing-cr`, section 13).
+(`diff -rq --strip-trailing-cr`, section 14).
 
 **Core (libcharon/libstrongswan)**
 
@@ -517,7 +518,57 @@ This describes the 2017 version and is for documentation purposes.
 
 This is not legal advice, just a list of what is missing to rebuild the APK from this package.
 
-## 12. Trivia
+## 12. The app's lifecycle in the press
+
+The app was a stopgap between the first phones with built-in VoWiFi and the moment almost every
+phone had it. Sources: Orange's own pages and press blog, Polish tech media and the Orange
+customer forum. Dates from the code and the ZIP come from this repository.
+
+| Date | Event | Source |
+|---|---|---|
+| 2016-11-07 | Earliest `Created by … on 07.11.16` tag in the app's Java classes. The tags run up to 2017-06 | code (`model/CallLogsContentObserver.java`) |
+| 2017-02-27 | Orange starts native WiFi Calling (also for nju mobile), only in Poland and at first only on the Samsung Galaxy S7/S7 edge with Orange firmware | [Antyweb](https://antyweb.pl/wifi-calling-w-orange-i-nju-mobile) |
+| 2017-07-21 | `WiFiCalling_src.zip` and `vowifi-app.7z` are packed (ZIP timestamps, HTTP `Last-Modified`): the GPL source is ready **5 days before** the app's release | this repository, section 2 |
+| 2017-07-26 | The app appears on Google Play as `pl.orange.vowifi`: Android 5.0+, an Orange SIM, not for phones that already have built-in WiFi Calling (e.g. Galaxy S6/S7/S8), prepaid not usable abroad. At that point 35.5 thousand Orange customers had used WiFi Calling | [Orange press blog](https://biuroprasowe.orange.pl/blog/wifi-calling-dla-prawiekazdego-androida-w-orange/), [GSMONLINE](https://gsmonline.pl/artykuly/wifi-calling-aplikacja-android-orange-jak-korzystac), [Tabletowo](https://www.tabletowo.pl/2017/07/26/wifi-calling-orange-dla-kogo-jak-skorzystac/) |
+| ~2017-09-29 | Version 1.12 ("on Friday we released version 1.12", forum post of 2017-10-02) | [Nasz Orange forum](https://nasz.orange.pl/t5/Sie%C4%87-i-dost%C4%99pno%C5%9B%C4%87-us%C5%82ug/archiwum-Aplikacja-WiFi-Calling-nie-dzia%C5%82a/td-p/47374/page/3) |
+| 2017-10-04 | A separate app for nju mobile (`pl.orange.nju.vowifi`) | [Antyweb](https://antyweb.pl/wifi-calling-w-nju-moble) |
+| end of 2018 | 42 phones with built-in WiFi Calling on Orange's list | [Antyweb](https://antyweb.pl/juz-69-urzadzen-obsluguje-w-orange-wifi-calling-a-73-volte) |
+| 2019-03-09 | The app is no longer developed or offered on Google Play | [orange.pl](https://www.orange.pl/view/aplikacja-wifi-calling) |
+| 2019-08-14 | 69 phones with built-in WiFi Calling, about 200 thousand customers using WiFi Calling every month | [Antyweb](https://antyweb.pl/juz-69-urzadzen-obsluguje-w-orange-wifi-calling-a-73-volte) |
+| 2020-02-20 | End of service for existing app users | [orange.pl](https://www.orange.pl/view/aplikacja-wifi-calling) |
+| 2021-05 to 07 | On the Orange forum users confirm that the app will not come back; the accepted answer explains it by phone makers building VoWiFi into their own software | [Nasz Orange forum](https://nasz.orange.pl/t5/Sie%C4%87-i-dost%C4%99pno%C5%9B%C4%87-us%C5%82ug/WiFi-Calling-w-Orange-dlaczego-nie-ma-do-tego-odr%C4%99bnej-aplikacji/td-p/268366) |
+| 2024-02-08 | Plus ends its similar app-based "Aplikacyjne Wi-Fi Calling+"; Telepolis mentions Orange's app as an example of the same approach | [Telepolis](https://www.telepolis.pl/wiadomosci/plus-aplikacyjne-wifi-calling-zamkniecie) |
+
+In total the app was on Google Play for about 19.5 months and worked for about 2.5 years. An
+analogy from banking: it was like a separate "mobile token" app that a bank publishes before card
+payments get built into the phone's wallet, and that it later retires.
+
+What the press and Orange's pages say, set against the code:
+
+- **Android 5.0+** matches the code: per-app VPN (`addAllowedApplication()`) and
+  `VpnService.Builder.allowFamily()` only exist from API 21.
+- **"Not for phones with built-in WiFi Calling"**: two IMS clients (the system one and the app)
+  would compete for the same SIM and number. The production code does not check for this, only
+  the Orange IMSI (`26003`). Only the test screen `MainActivityTest.CheckWiFiVolteCalling()` calls
+  the hidden `TelephonyManager.isVolteAvailable()` and `isWifiCallingAvailable()` via reflection.
+- **Prepaid not usable abroad**: nothing in the code blocks it; the restriction must have been on
+  the network side.
+- **Emergency calls**: Orange says that within cellular coverage the app hands an emergency call
+  over to the cellular network. That matches `CallReceiver`/`OLPPhoneNumberUtils` (section 10,
+  item 8): over WiFi alone, 112 does not work.
+- **At the edge of WiFi coverage "the phone vibrates"** (orange.pl): in the code the `WEAK_CALL`
+  warning is a vibration (`makeTone()` → `AudioManagerHelper.makeVibrateTone()`), and no handover
+  to the cellular network exists.
+- **nju mobile** had its own app. The code has traces of a `nju` product flavour (comments in
+  `FloatingActionButton.java`, `ActivityInit.java`, `colors.xml`, the string "Aby skorzystać z WiFi
+  Calling w NJU…"), but the package only contains the `orange` and `vProd` source sets. The nju
+  variant's sources were never published, at least not in this ZIP.
+- **Why it ended**: built-in VoWiFi authenticates with the SIM card (EAP-AKA in IKEv2, IMS-AKA in
+  SIP), which a Play Store app cannot use. The app had to replace that with its own provisioning
+  (section 4) and a modified strongSwan (section 10). Once most phones had a built-in IMS client,
+  the stopgap had no reason to exist.
+
+## 13. Trivia
 
 - Polish comments in production code (`//bez tego nie ma dźwięku`, "no audio without this").
 - A path from a developer's machine in `configure-android`: `/media/cookie/sip/pjsip/trunk/...`.
@@ -558,7 +609,7 @@ This is not legal advice, just a list of what is missing to rebuild the APK from
   (`CallReceiver`, `OLPPhoneNumberUtils`). For 112 this only happens when the cellular network is
   available (see section 10, item 8).
 
-## 13. How to reproduce the comparisons
+## 14. How to reproduce the comparisons
 
 ```bash
 # strongSwan: exactly tag 5.5.3dr2
