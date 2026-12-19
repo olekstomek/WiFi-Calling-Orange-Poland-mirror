@@ -34,8 +34,8 @@ exactly what was changed compared with their official versions.
   **IMS** network over **SIP** inside that tunnel, and carries voice calls over **RTP** with the
   **AMR / AMR-WB** codecs.
 - The tunnel is handled by **strongSwan** (snapshot `5.5.3dr2`), SIP and media by
-  **pjproject/PJSUA2** (SVN trunk r5603, before the 2.7 release). The Java/Android layer is Orange
-  Labs Poland code.
+  **pjproject/PJSUA2** (SVN trunk r5602, labelled `.5603` by Orange, before the 2.7 release). The
+  Java/Android layer is Orange Labs Poland code.
 - **Authentication does not use the SIM card (no EAP-AKA, no IMS-AKA).** Instead the app generates an
   RSA key in the Android Keystore, sends a CSR together with the IMSI and IMEI, receives a
   certificate, and gets its VPN and SIP passwords **by SMS**. SIP uses plain Digest MD5.
@@ -49,7 +49,7 @@ exactly what was changed compared with their official versions.
 
 | Archive | Date in ZIP | Contents | Upstream base |
 |---|---|---|---|
-| `pjproject.zip` | 2017-06-13 | pjproject SIP/RTP stack + Java wrapper (SWIG) | pjproject trunk, SVN **r5603** (`PJ_VERSION_NUM_EXTRA ".5603"`), closest GitHub commit: [`cb37176`](https://github.com/pjsip/pjproject/commit/cb37176f10d963b4186c50ca7f1f7bce9afafa8f) from 2017-06-08 |
+| `pjproject.zip` | 2017-06-13 | pjproject SIP/RTP stack + Java wrapper (SWIG) | pjproject trunk, SVN **r5602** = GitHub commit [`cb37176`](https://github.com/pjsip/pjproject/commit/cb37176f10d963b4186c50ca7f1f7bce9afafa8f) from 2017-06-08 (`git-svn-id: …/trunk@5602`). Orange changed `PJ_VERSION_NUM_EXTRA` to `".5603"`, but r5603 itself (Video Toolbox, `vid_toolbox.m`) is not in the package |
 | `strongswan_release.zip` | 2017-06-13 | Full strongSwan tree, including the Android frontend | tag **`5.5.3dr2`** (developer release from 2017-05-08) |
 | `vowifi-app.7z` | 2017-07-21 | Android app (Java, resources, manifest) | – (Orange code) |
 
@@ -71,8 +71,8 @@ directories and no prebuilt `.so` libraries.
 **Binaries, keys and sensitive data (checked 2026-12-16).** A review of the whole package with
 publishing and archiving (e.g. in Software Heritage) in mind:
 
-- There are no APK signing keys (`.jks`, `.keystore`, `.p12`), no prebuilt APKs and no `.so`
-  libraries. The test files `vProd/res/raw/cert_key` and `cert_x509` are empty, and
+- There are no APK signing keys (`.jks`, `.keystore`), no prebuilt APKs and no `.so`
+  libraries. The only `.p12` files are strongSwan test fixtures (`testing/tests/*/net2net-pkcs12/`). The test files `vProd/res/raw/cert_key` and `cert_x509` are empty, and
   `res/raw/cert.crt` is only Orange Polska's public `SArootCA` root certificate.
 - The only binary Orange component without source is `aarDependencies/logs-release.aar` (24 KB,
   the `pl.orangelabs.log` logger).
@@ -217,9 +217,11 @@ Account configuration (`sip/SipAccountData.java`, `SipSettings.java`, `SipLib.ja
 - **Digest username**: `<IMSI>a@ims.mnc003.mcc260.3gppnetwork.org`, password from SMS. The IMS-AKA
   code (`PJSIP_CRED_DATA_EXT_AKA`) is commented out.
 - **Registrar/outbound proxy**: the first P-CSCF address received over IKE (`sSIPAddress`), e.g.
-  `sip:<P-CSCF>:5060;lr;hide`. If there is none, it falls back to `172.18.97.7` (production) or
-  `172.18.91.245` (test)
-- **Transport**: UDP (and TCP) on local port 6000, keep-alive every 15 s, registration for 3600 s
+  `sip:<P-CSCF>:5060;lr;hide`. The fallback to `172.18.97.7` (production) or `172.18.91.245` (test)
+  only applies while `sSIPAddress` is empty, i.e. before the tunnel is up. If the ePDG sends no
+  P-CSCF at all, `vpnservice_builder.c` passes the literal string `"null"` (the default of
+  `get_str()`), `sSIPAddress` becomes `"null"` and the fallback is never used
+- **Transport**: UDP on local port 6000 (TCP on 6010), keep-alive every 15 s, registration for 3600 s
 - **IMS headers**: `P-Access-Network-Info: IEEE-802.11`,
   `Accept-Contact: *;+g.3gpp.icsi-ref="urn%3Aurn-7%3A3gpp-service.ims.icsi.mmtel"` (MMTel service),
   `P-Early-Media: supported`
@@ -367,14 +369,21 @@ mapping includes Polish characters (`ą`→2, `ł`→5, `ś`→7 and so on).
 
 The base is exactly the tag [`5.5.3dr2`](https://github.com/strongswan/strongswan/tree/5.5.3dr2).
 Apart from files generated at build time (parsers, man pages, `build/`) and removed `.gitignore`
-files, **19 files** were changed:
+files, **16 files** have changed content. A plain `diff -rq` reports 19, because it also counts two
+upstream symlinks that became plain text files (`README` → `README.md`,
+`testing/hosts/winnetou/etc/apache2/conf.d/testresults-as-text`) and `gradlew.bat`, which differs
+only in line endings. In addition, 11 upstream files are missing from Orange's ZIP: the test
+vectors `test_vectors/sha3.c` and `sha3_shake.c` and 9 recipes in `testing/scripts/recipes/`
+(none of them is used in the Android build). The neighbouring tags give more differences:
+`5.5.2` 32 files, `5.5.3dr1` 27, `5.5.3dr2` 18 (16 + 2 symlinks), `5.5.3` 235
+(`diff -rq --strip-trailing-cr`, section 13).
 
 **Core (libcharon/libstrongswan)**
 
 | File | Change |
 |---|---|
-| `libcharon/plugins/p_cscf/p_cscf_handler.c` | Stores the received IPv4 P-CSCF addresses in the `olp.pcscf.serverip` setting (comma-separated list). **Always** requests the IPv4 P-CSCF attribute (twice), not only when enabled in the configuration. IPv6 is rejected. |
-| `libcharon/sa/ikev2/authenticators/pubkey_authenticator.c` | `process()` always returns `SUCCESS` (`//return status;`). **Verification of the gateway's AUTH signature is skipped.** |
+| `libcharon/plugins/p_cscf/p_cscf_handler.c` | Stores the received IPv4 P-CSCF addresses in the `olp.pcscf.serverip` setting (comma-separated list). The list is only ever appended to while charon runs. Requests the IPv4 P-CSCF attribute **twice** whenever an IPv4 virtual IP is requested, without the `p-cscf.enable.<conn>` setting that upstream requires (if that setting were on, the original code would reset it to one request). IPv6 is rejected. |
+| `libcharon/sa/ikev2/authenticators/pubkey_authenticator.c` | At the end of `process()`, `return status;` is commented out and replaced with `return SUCCESS;`. The function still returns `FAILED`/`INVALID_ARG` when the AUTH payload is missing or uses an unsupported method, but **the result of the signature check (wrong signature, no key found) is ignored**. |
 | `libstrongswan/credentials/credential_manager.c` | A self-signed certificate is treated as trusted (log message changed to "is TOTALLY trusted"), and a missing issuer also sets `trusted = TRUE`. |
 | `libstrongswan/credentials/auth_cfg.c` | Relaxed constraint checks (`complies()`): neither a mismatched identity (`IDENTITY`, `EAP_IDENTITY`, `AAA_IDENTITY`, `XAUTH_IDENTITY`) nor a mismatched authentication class causes a failure. In practice even the Remote ID `ims` is not enforced. |
 
@@ -382,13 +391,14 @@ files, **19 files** were changed:
 
 | File | Change |
 |---|---|
-| `Android.mk` | BYOD disabled. Removed `chapoly`, `curve25519`, `eap-md5`. Added `md4`, `eap-peap`, `p-cscf` and a non-existent `disable-constraints` plugin. `-DNDEBUG -O2`. |
+| `Android.mk` | An attempt to disable BYOD: `strongswan_USE_BYOD := false`. It does not work in make, because the condition is `ifneq ($(strongswan_USE_BYOD),)` (non-empty), so the TNC/BYOD libraries and plugins and `-DUSE_BYOD` are still compiled. At runtime they are not loaded: `charonservice.c` adds them only when `byod` is true, and the app's `ikev2-cert-eap` profile has no BYOD feature. Removed `chapoly`, `curve25519`, `eap-md5`. Added `md4`, `eap-peap`, `p-cscf` and a non-existent `disable-constraints` plugin. `-DNDEBUG -O2`. |
 | `Application.mk` | ABIs `armeabi armeabi-v7a arm64-v8a x86 x86_64 mips`, `android-18` |
 | `backend/android_service.c` | Fixed IKE and ESP proposals (see the table in section 5). No MOBIKE and no IPv6. Support for `connection.aaa_identity`. Order changed: EAP round first, then the certificate. |
 | `backend/android_creds.c/.h` | New function `olp_add_shared_from_cert()`: the password is added as a `SHARED_EAP` key for the Local ID |
 | `charonservice.c` | Logging silenced (`ANDROID_DEBUG_LEVEL -1`), 5 retransmissions instead of 3 |
 | `vpnservice_builder.c` | Java's `establish()` receives a string with the P-CSCF addresses |
-| `logic/CharonVpnService.java`, `ui/MainActivity.java`, `build.gradle` | adjustments for the above and for newer Build Tools |
+| `logic/CharonVpnService.java`, `ui/MainActivity.java` | `establish(String)` with `/32` routes to the P-CSCF, a hard-coded `connection.aaa_identity`, `USE_BYOD = false` on the Java side |
+| `app/build.gradle`, `build.gradle`, `gradle/wrapper/gradle-wrapper.properties` | Build Tools 23.0.3 → 25.0.0, Android Gradle plugin 2.2.3 → 2.3.0, Gradle 2.14.1 → 3.3 |
 
 Note: the package does not include the fixes from the final 5.5.3 release (2017-05-29), among them
 **CVE-2017-9022** (DoS in the `gmp` plugin) and **CVE-2017-9023** (DoS in the ASN.1 parser used by
@@ -399,9 +409,14 @@ installations without the `x509` plugin are not vulnerable to CVE-2017-9023.
 
 ## 9. Changes against upstream: pjproject
 
-The base is SVN trunk r5603. The closest GitHub equivalent is commit
+The base is SVN trunk **r5602**, which is GitHub commit
 [`cb37176`](https://github.com/pjsip/pjproject/commit/cb37176f10d963b4186c50ca7f1f7bce9afafa8f)
-(2017-06-08). Ignoring `$Id$` keywords and line endings, **15 files** were changed:
+(2017-06-08, `git-svn-id: https://svn.pjsip.org/repos/pjproject/trunk@5602`). The version string
+`.5603` in `config.h` was set by Orange (upstream has `"-svn"`). Comparing against the neighbouring
+commits confirms r5602: r5601 (`fc07f6f`) gives 16 changed files, r5602 gives 15, and r5603
+(`d71eeaf`, Video Toolbox for Mac/iOS) gives 22 plus missing `vid_toolbox.h`/`vid_toolbox.m`.
+Ignoring `$Id$` keywords and line endings, **15 files** were changed. 14 of them are in the table
+below; the 15th, `pjsua-lib/pjsua_acc.c`, only differs in whitespace.
 
 | Area | File | Change |
 |---|---|---|
@@ -409,7 +424,7 @@ The base is SVN trunk r5603. The closest GitHub equivalent is commit
 | DTMF | `pjmedia/endpoint.c` | `telephone-event` on fixed PTs **110** (8 kHz) and **111** (16 kHz, for AMR-WB) |
 | SIP | `pjsip/sip_msg.c` | A `;transport=<UDP\|TCP>` parameter (upper case) is appended to every `Via` header, e.g. `Via: SIP/2.0/UDP 10.x.x.x:6000;rport;transport=UDP;branch=…`. The condition `transport.slen >= 0` is always true, and the buffer space check (`size < 14`) ignores the length of the transport name. |
 | SIP | `sip_dialog.c`, `sip_reg.c` | Fixed initial CSeq (`1` in dialogs, `0` in REGISTER) instead of a random one |
-| Unique identifiers | `guid_android.c`, `os_core_unix.c`, `guid.h`, `os.h` | `pj_generate_unique_string()` calls the Java class `pl.orangelabs.wificalling.util.UUID`, which returns `OWCAppSm<version>_@` + a random UUID. The result is truncated to 36 characters (`PJ_GUID_STRING_LENGTH`), so only part of the UUID survives. The same generator produces the Call-ID, From/To tags, the Via `branch` parameter and the Digest `cnonce`. The `@` character is not a valid token character in RFC 3261, yet it ends up in tags and `branch`. `JNI_OnLoad` caches the ClassLoader so that `FindClass` works from native threads. The declared function `O_ChangeCallId()` has no implementation anywhere. |
+| Unique identifiers | `guid_android.c`, `os_core_unix.c`, `guid.h`, `os.h` | `pj_generate_unique_string()` calls the Java class `pl.orangelabs.wificalling.util.UUID`, which returns `OWCAppSm<version>_@` + a random UUID. The result is truncated to 36 characters (`PJ_GUID_STRING_LENGTH`), so only part of the UUID survives. The same generator produces the Call-ID, From/To tags, the Via `branch` parameter and the Digest `cnonce`. The `@` is valid in a Call-ID (`word@word` in RFC 3261), while in tags and `branch` (tokens) pjsip escapes it as `%40` when printing (`copy_advance_pair_escape` with `pjsip_TOKEN_SPEC`). Each call of `pj_generate_unique_string()` creates a new JNI global reference to the `UUID` class (`NewGlobalRef(findClass(...))`) and never deletes it, so global references keep piling up during the process's lifetime. `JNI_OnLoad` caches the ClassLoader so that `FindClass` works from native threads. The declared function `O_ChangeCallId()` has no implementation anywhere. |
 | Audio | `android_jni_dev.c` | Microphone source `6` (in Android that is `VOICE_RECOGNITION`) instead of `7` (`VOICE_COMMUNICATION`), although the comment says otherwise. Probably a workaround for echo canceller problems on some devices. |
 | Diagnostics | `pjmedia/stream.c` | `TRACE_JB 1`: tries to write a jitter buffer trace to `<stream name>.csv`. The path prefix is empty, so on Android (current directory `/`) the write most likely fails and only a log entry remains. |
 | Build | `configure-android`, `config.h` | `-O2 -DNDEBUG`, `-g` stripped, a hard-coded developer path `/media/cookie/sip/pjsip/trunk/...`, version `.5603` |
@@ -432,9 +447,13 @@ This describes the 2017 version and is for documentation purposes.
    intent is confirmed by a comment in `CharonVpnService.getTrustedCertificates()`:
    `//olp/ currently we don't use root CA and trust our self-signed cert automatically`.
    An attacker on the same WiFi network could impersonate the ePDG and see the client's identity
-   (containing the IMSI) and the EAP exchange. If the server picks EAP-MSCHAPv2, a captured response
-   could be attacked offline. MSCHAPv2 does require the server to prove it knows the password,
-   though, so impersonation alone does not yet give access to the SIP traffic.
+   (containing the IMSI) and the EAP exchange. The client does not fix the EAP method
+   (`add_auth_cfg_pw()` sets no `AUTH_RULE_EAP_TYPE`), and the build includes `eap-gtc`. A fake ePDG
+   can therefore simply request EAP-GTC, and `eap_gtc.c` (`process_peer()`) answers with the VPN
+   password in plain text. If the server picks EAP-MSCHAPv2 instead, a captured response could be
+   attacked offline. That password alone does not give access to the service, because the second
+   round needs the client certificate whose key never leaves the Keystore, and the SIP password is
+   separate. This follows from reading the code; it was not tested.
 2. **The SMS with the passwords is recognised only by its sender name** `WiFiCalling`. An
    alphanumeric SMS sender is not authenticated, and the app stores the number and passwords from
    every such SMS regardless of the activation state (`onSMSHasCame()` → `parseAndSaveSMS()`). A
@@ -442,7 +461,8 @@ This describes the 2017 version and is for documentation purposes.
    give access to someone else's account.
 3. **Memory bug in `olp_save_pcscf_server_ip()`**: `malloc(addr.len)` (4 bytes) followed by
    `strcpy()` from a binary IP address. `strcpy` copies up to the first `0x00` byte, so it can write
-   past the buffer or truncate an address that contains a `0` octet. `snprintf("%H")` from the
+   past the buffer, or, for an address with a `0` octet, leave the remaining bytes of the buffer
+   uninitialised. `snprintf("%H")` from the
    strongSwan API or `inet_ntop` would be correct. In addition, `%d` on a `char` gives negative
    numbers for octets >127 on platforms where `char` is signed (x86); on ARM `char` is unsigned by
    default.
@@ -460,13 +480,17 @@ This describes the 2017 version and is for documentation purposes.
    mode with WiFi on, or no coverage) `SipService.makeCall()` routes 112 to
    `call112EmergencyNumber()`, which is empty in this version of the code
    (`// TODO: 22.05.17 write handle call to 112`), and shows the call screen with `callId = -1`.
-   112 dialled in the system dialer is handled by Android itself. The Google Play description only
+   112 dialled in the system dialer is handled by Android itself (an app cannot cancel an
+   emergency call via `NEW_OUTGOING_CALL`). `CallReceiver` uses a different condition, though: when
+   the modem reports `STATE_OUT_OF_SERVICE`, it also starts its own path, which ends in the same
+   empty `call112EmergencyNumber()`. The Google Play description only
    says emergency numbers are handed over to the cellular network, so this is consistent with it,
    but 112 will not work over WiFi.
 9. **Typo in early media handling**: the constant `EARLY_MEDIA_RECEIVE_ONLY = "recevonly"` instead of
    `recvonly` (RFC 5009). That branch of the condition never runs.
 10. Crash reports (`ExceptionHandler` → `LogOperations.SaveToFile(LogType.CRASH)`) are written to a
-   file, and the app has permission to write to external storage. App logging and full pjsip logs
+   file and sent on (`LogOperations.SendToServer(LogType.CRASH)`); where they go is defined in the
+   closed `logs-release.aar`. The app has permission to write to external storage. App logging and full pjsip logs
    (level 6) are only enabled in the developer build (`LOGGING_ENABLED = DEV_MODE`), but the jitter
    buffer trace (`TRACE_JB`) in pjproject is always on.
 11. Minor: fixed CSeq, a Fabric/Crashlytics API key in the manifest. The files
@@ -514,7 +538,8 @@ This is not legal advice, just a list of what is missing to rebuild the APK from
   (`CONFIG_IMSI`, `CONFIG_IPSEC_PASS`, `CONFIG_SIP_PASS`) that are not in the package, and the test
   `cert_key` and `cert_x509` files are empty.
 - Leftovers from the strongSwan app remain in the code: the `ImcState` and `RemediationInstruction`
-  classes and the `IKEV2_BYOD_EAP` type (BYOD/TNC), even though BYOD is disabled in the build.
+  classes and the `IKEV2_BYOD_EAP` type (BYOD/TNC). BYOD is switched off on the Java side, but the
+  native build still compiles it (see the `Android.mk` row in section 8).
 - `ActivityClear` is a transparent activity that exists only to show the system VPN consent dialog
   (`VpnService.prepare()` requires an Activity). It also increments an attempt counter
   (`KEY_VPN_TRY_COUNTER`). After a VPN authentication error, `ConnectionService.handleVPNError()`
@@ -539,10 +564,21 @@ This is not legal advice, just a list of what is missing to rebuild the APK from
 # strongSwan: exactly tag 5.5.3dr2
 git clone --depth 1 --branch 5.5.3dr2 https://github.com/strongswan/strongswan /tmp/ss
 diff -rq /tmp/ss strongswan_release/strongswan_release | grep -v gitignore
+# 19 "Files ... differ"; with --strip-trailing-cr 18 (gradlew.bat drops out),
+# of which README and testresults-as-text are symlinks upstream (ls -l /tmp/ss/README)
 
-# pjproject: trunk from June 2017 (SVN r5603 ≈ git cb37176)
+# check the neighbouring tags (fewer differences = closer base)
+git -C /tmp/ss fetch --depth 1 origin tag 5.5.2 tag 5.5.3dr1 tag 5.5.3
+for t in 5.5.2 5.5.3dr1 5.5.3dr2 5.5.3; do
+  rm -rf /tmp/t && mkdir /tmp/t && git -C /tmp/ss archive $t | tar -x -C /tmp/t
+  echo "$t $(diff -rq --strip-trailing-cr /tmp/t strongswan_release/strongswan_release | grep -c '^Files')"
+done   # 5.5.2 32, 5.5.3dr1 27, 5.5.3dr2 18, 5.5.3 235
+
+# pjproject: trunk SVN r5602 = git cb37176
 git clone https://github.com/pjsip/pjproject /tmp/pj && git -C /tmp/pj checkout cb37176
+git -C /tmp/pj log -1 --format=%B cb37176 | grep git-svn-id   # .../trunk@5602
 diff -rq --strip-trailing-cr -I '\$Id' -I '\$Revision' /tmp/pj pjproject/pjproject | grep -v '\.git'
+# 15 files; the same diff against d71eeaf (r5603) gives 22 plus vid_toolbox.h/.m only upstream
 ```
 
 ---
