@@ -563,6 +563,21 @@ Co mówią media i strony Orange w zestawieniu z kodem:
   własną aktywacją (rozdz. 4) i zmodyfikowanym strongSwanem (rozdz. 10). Gdy większość telefonów
   dostała wbudowanego klienta IMS, rozwiązanie przejściowe straciło sens.
 
+### Inni operatorzy w Polsce
+
+| Operator | Wbudowane (natywne) VoWiFi | VoWiFi w aplikacji operatora | Źródło |
+|---|---|---|---|
+| Play | od 2016-10-20, pierwszy w Polsce: Galaxy S6/S7, Xperia XZ, kilka modeli LG; na Androidzie włączane jednym bezpłatnym SMS-em | nie znaleziono | [CHIP](https://www.chip.pl/2016/10/wi-fi-calling-trafia-do-polski), [play.pl](https://www.play.pl/play-expert/newsy/play-pierwszym-operatorem-w-polsce-z-obsluga-prawdziwego-wi-fi-calling) |
+| T-Mobile | od 2016-11-17, razem z VoLTE, na początek tylko Galaxy S6/S6 edge | nie znaleziono | [Antyweb](https://antyweb.pl/t-mobile-wprowadza-jednoczesnie-vowifi-i-volte) |
+| Orange | od 2017-02-27, na początek tylko Galaxy S7/S7 edge z oprogramowaniem Orange | 2017-07-26 do 2020-02-20: ta aplikacja (i osobna wersja dla nju mobile) | zob. tabela wyżej |
+| Plus | nie na starcie | po ok. 4 latach publicznych testów od 2019-11-18 dla wszystkich jako aplikacja Calling+ („Polkomtel WiFi Calling”); „Aplikacyjne Wi-Fi Calling+” zakończone 2024-02-08 | [Antyweb](https://antyweb.pl/po-4-latach-testow-plus-udostepnia-wifi-calling-dla-wszystkich-chetnych), [Telepolis](https://www.telepolis.pl/wiadomosci/plus-aplikacyjne-wifi-calling-zamkniecie) |
+
+Play i T-Mobile od początku postawiły na rozwiązanie natywne. Artykuły z ich premier podkreślają,
+że dodatkowa aplikacja nie jest potrzebna, i żadne ze sprawdzonych źródeł nie wspomina o ich
+aplikacji do VoWiFi. To brak dowodów, a nie dowód, ale nic nie wskazuje na coś przeciwnego. Orange
+jako jedyny zrobił oba: najpierw natywne, potem aplikację dla telefonów bez wbudowanej obsługi.
+Plus zaczął od aplikacji.
+
 ## 13. Aplikacja nju mobile (APK 1.13)
 
 Porównanie z APK `Wifi Calling 1.13` pobranym z APKPure (SHA-256
@@ -670,6 +685,18 @@ problemu nie rozwiąże ani inny telefon, ani inna wersja APK.
 - Numery alarmowe i kody USSD są oddawane do natywnego dialera i sieci komórkowej
   (`CallReceiver`, `OLPPhoneNumberUtils`). Dla 112 dzieje się to tylko przy dostępnej sieci
   komórkowej (zob. rozdz. 10, pkt 8).
+- **Aplikacja Orange to hybryda, bliżej natywnego VoWiFi niż softphone'a.** Tak jak natywne VoWiFi
+  zestawia IPsec/IKEv2 (strongSwan) do prawdziwego ePDG Orange
+  (`epdg.epc.mnc003.mcc260.pub.3gppnetwork.org`), dostaje adres P-CSCF w IKE Configuration Payload
+  i wysyła SIP wyłącznie w tunelu (trasy `/32`, VPN tylko dla aplikacji, rozdz. 3). Nawet Local ID
+  naśladuje NAI z 3GPP (`A<IMSI>@nai.epc…`). Brakuje karty SIM: zamiast EAP-AKA jest certyfikat
+  klienta z Keystore plus EAP z hasłem z SMS-a, a zamiast IMS-AKA zwykły SIP Digest MD5 (rozdz. 4–6).
+  Aplikacja Calling+ Plusa, sądząc po analizie jej APK zrobionej poza tym repozytorium, działa
+  inaczej: jak zwykły softphone SIP (najpewniej SIP po TLS i SRTP), który przez internet łączy się
+  z SBC/P-CSCF wystawionym do internetu. Analogia z bankowości: natywne VoWiFi to logowanie kartą
+  z chipem (SIM/AKA), Plus to klient HTTPS logujący się loginem i hasłem do bramki API, a Orange to
+  klient VPN do wewnętrznej sieci banku, który zamiast chipu loguje się certyfikatem i hasłem
+  z SMS-a. Tunel jest firmowy, ale tożsamość nie pochodzi z karty.
 
 ## 15. Jak odtworzyć porównania
 
