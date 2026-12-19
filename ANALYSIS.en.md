@@ -23,8 +23,9 @@ exactly what was changed compared with their official versions.
 10. [Security observations](#10-security-observations)
 11. [Licensing and GPL compliance](#11-licensing-and-gpl-compliance)
 12. [The app's lifecycle in the press](#12-the-apps-lifecycle-in-the-press)
-13. [Trivia](#13-trivia)
-14. [How to reproduce the comparisons](#14-how-to-reproduce-the-comparisons)
+13. [The nju mobile app (APK 1.13)](#13-the-nju-mobile-app-apk-113)
+14. [Trivia](#14-trivia)
+15. [How to reproduce the comparisons](#15-how-to-reproduce-the-comparisons)
 
 ---
 
@@ -377,7 +378,7 @@ only in line endings. In addition, 11 upstream files are missing from Orange's Z
 vectors `test_vectors/sha3.c` and `sha3_shake.c` and 9 recipes in `testing/scripts/recipes/`
 (none of them is used in the Android build). The neighbouring tags give more differences:
 `5.5.2` 32 files, `5.5.3dr1` 27, `5.5.3dr2` 18 (16 + 2 symlinks), `5.5.3` 235
-(`diff -rq --strip-trailing-cr`, section 14).
+(`diff -rq --strip-trailing-cr`, section 15).
 
 **Core (libcharon/libstrongswan)**
 
@@ -562,13 +563,83 @@ What the press and Orange's pages say, set against the code:
 - **nju mobile** had its own app. The code has traces of a `nju` product flavour (comments in
   `FloatingActionButton.java`, `ActivityInit.java`, `colors.xml`, the string "Aby skorzystać z WiFi
   Calling w NJU…"), but the package only contains the `orange` and `vProd` source sets. The nju
-  variant's sources were never published, at least not in this ZIP.
+  variant's sources were never published, at least not in this ZIP. Section 13 compares
+  the nju APK.
 - **Why it ended**: built-in VoWiFi authenticates with the SIM card (EAP-AKA in IKEv2, IMS-AKA in
   SIP), which a Play Store app cannot use. The app had to replace that with its own provisioning
   (section 4) and a modified strongSwan (section 10). Once most phones had a built-in IMS client,
   the stopgap had no reason to exist.
 
-## 13. Trivia
+## 13. The nju mobile app (APK 1.13)
+
+A comparison with the `Wifi Calling 1.13` APK from APKPure (SHA-256 `ec6af367…a80cffd7`,
+25,373,527 bytes). This is static analysis: the APK was unpacked and read with androguard, nothing
+was run. The APK itself is not in this repository.
+
+**It is the same app, built as the `nju` product flavour:**
+
+| Item | nju APK 1.13 | Orange ZIP (2017-07-21) |
+|---|---|---|
+| Package / version | `pl.orange.nju.vowifi`, `versionName` 1.13, `versionCode` 5, minSdk 21, targetSdk 26 | `pl.orange.vowifi` (manifest package: `pl.orangelabs.wificalling`) |
+| Signature | `CN=Orange_Android_Certificate, OU=Orange, O=Orange, L=London, C=UK`, certificate from 2009, SHA-256 `B6:7A:FF:CD:…:91:D7:31:0D` | n/a (source only) |
+| Java code | `pl.orangelabs.wificalling.*`: 192 of the ZIP's 194 top-level classes, plus about 15 new ones | 194 top-level classes |
+| Native libraries | `libcharon`, `libstrongswan`, `libipsec`, `libandroidbridge`, `libimcv`, `libtnccs`, `libtpmtss`, `libpjsua2`, opencore-amr, `libvo-amrwbenc` (6 ABIs) | strongSwan and pjproject sources |
+| ePDG | `epdg.epc.mnc003.mcc260.pub.3gppnetwork.org` | same (`SettingsApp`) |
+| Activation server | `https://acs.orange.pl/` (DEX string), certificate host `*.orange.pl` | `BuildConfig.APP_URL` (missing from the ZIP), host `*.orange.pl` |
+| ePDG CA | `res/raw/cert.crt` = Orange Polska `SArootCA` | same file, byte for byte |
+| Operator lock | IMSI must start with `26003` | same |
+
+nju mobile is an Orange Polska brand on the same network (MNC 003), so a shared ePDG, activation
+server and CA are expected. The only nju-specific parts are fonts (`assets/fonts/nju_*.otf`),
+colours, texts and the link `http://www.njumobile.pl/oferta/wificalling`. The DEX contains the
+strings `FLAVOR`, `nju` and `NJU`.
+
+**The APK is newer than the published code:**
+
+- New classes not in the ZIP, among them `view/ActivityAudioSetting`, `sip/SipEcho`,
+  `sip/SipEchoOption`, `sip/AudioUtil`, `sip/SipUtil`, `service/activation_service/Crypto`,
+  `util/TelephonyInfo`, `util/ringtone/*`, `view/helper/WhatsNewDialog`,
+  `content/AudioSourceAdapter`. `HuaweiProtect` moved from `util` to `view/helper`.
+- The test screen `MainActivityTest` (section 14) is gone from the APK, but the test environment
+  addresses (`217.116.100.1`, `172.18.91.240`) are still in the DEX.
+- `META-INF/MANIFEST.MF`: `Created-By: Android Gradle 3.0.1`. That plugin version came out in
+  November 2017, after the ZIP was packed.
+- `libpjsua2.so` reports **`2.7.1.5603`**: pjproject 2.7.1 with Orange's same `.5603` suffix. The ZIP
+  has 2.6 (`PJ_VERSION_NUM_MINOR 6`, section 9). So the SIP library in the APK comes from a different,
+  newer tree than the published one.
+- `libandroidbridge.so` logs `strongSwan 5.5.2dr5`, while the ZIP tree is `5.5.3dr2`. This does not
+  prove older code: the same `5.5.2dr5` string is in the generated man pages in the ZIP
+  (`src/pki/man/*.1`, `src/charon-cmd/charon-cmd.8`). The version reaches the code through
+  `Android.common.mk`, which `configure` generates, so it is most likely left over from an earlier
+  `configure` run (see section 14 on Gradle profiles older than `5.5.3dr2`). Whether this build also
+  carries the `pubkey_authenticator.c` patch (section 8) was not checked.
+
+**Source code of the nju flavour:**
+
+- `res/raw/licenses.html` in the nju APK: "You can get corresponding source code of this program from
+  the following URL: `http://www.njumobile.pl/oferta/wificalling-download`". In the ZIP the same file
+  says "by contacting Orange via email: bok@orange.pl" instead, so the download address was added in
+  a later version.
+- In December 2026 that address returns 404. The Wayback Machine has no capture of it (only of
+  `/oferta/wificalling`, which links to Google Play). In
+  `orange.binaries.pl/binaries/o/map/ak/html/wifi_calling/` Wayback only knows `WiFiCalling_src.zip`,
+  and guessing likely names (`WiFiCalling_nju_src.zip` and so on) gives 404.
+- So the source of the nju flavour, and of the newer pjproject and Java code in APK 1.13, is not
+  publicly available.
+- Time limit: GPLv2 §3(b) requires a written offer for source to be valid for at least 3 years.
+  Under GPLv3, for distribution over a network (§6(d)), the source must stay available for as long
+  as the program is offered. The app left Google Play on 2019-03-09, so both periods have probably
+  ended (GPLv2: around March 2022). Asking for the code today is a request, not a demand. This is not
+  legal advice.
+
+**Why activation fails today:** the service for app users ended on 2020-02-20 (section 12). The app
+sends `POST` requests to `https://acs.orange.pl/activateRequest/`, `newCertificate/` and
+`newPassword/` (section 4). The host still exists, but in December 2026 it closes the connection
+without a reply on those paths, and its front page returns a firewall "Request Rejected" page.
+Without the client certificate and the password from activation, no IKEv2 tunnel to the ePDG can be
+set up, so neither another phone nor another APK version fixes this.
+
+## 14. Trivia
 
 - Polish comments in production code (`//bez tego nie ma dźwięku`, "no audio without this").
 - A path from a developer's machine in `configure-android`: `/media/cookie/sip/pjsip/trunk/...`.
@@ -609,7 +680,7 @@ What the press and Orange's pages say, set against the code:
   (`CallReceiver`, `OLPPhoneNumberUtils`). For 112 this only happens when the cellular network is
   available (see section 10, item 8).
 
-## 14. How to reproduce the comparisons
+## 15. How to reproduce the comparisons
 
 ```bash
 # strongSwan: exactly tag 5.5.3dr2
