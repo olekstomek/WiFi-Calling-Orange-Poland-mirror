@@ -60,14 +60,38 @@ i co dokładnie zmieniono względem ich oficjalnych wersji.
 
 **Zgodność mirrora z serwerem Orange (sprawdzone 2026-12-15).** `WiFiCalling_src.zip` pobrany tego
 dnia z `orange.binaries.pl` ma tę samą zawartość co repozytorium. Liczba plików się zgadza, a treść
-jest identyczna. Różnią się tylko końce linii (CRLF w ZIP-ie, LF w gicie) oraz puste katalogi, których
-git nie przechowuje. Sumy SHA-256 archiwów z tego dnia:
+jest identyczna. Różnią się tylko końce linii (CRLF w ZIP-ie, LF w gicie, szczegóły niżej) oraz puste
+katalogi, których git nie przechowuje. Sumy SHA-256 archiwów z tego dnia:
 
 ```
 b987bd4e4c2183ca70b1e3f325edb744933fbb673cbe3a8b93f08ec92b9d4347  pjproject.zip
 2b32c6490ae374ed17db0c6295d37b4ac5766c7ba858b760785027aa09f20627  strongswan_release.zip
 03a439aeff40eaf0f1f64286c709b2a3aaa7edf7fc0485df80850b0877086e7d  vowifi-app.7z
 ```
+
+**Końce linii: jedyna różnica bajtowa (sprawdzone 2026-12-20, plik po pliku).** Kierunek zmiany jest
+odwrotny, niż można by sądzić po checkoucie na Windowsie: to **oryginały Orange mają końce linii
+Windows (CRLF), a git przechowuje LF**.
+
+| Archiwum | Plików | Bajt w bajt | CRLF w ZIP-ie → LF w gicie |
+|---|---|---|---|
+| `pjproject.zip` | 2 407 | 474 | **1 933** (prawie cały kod C, makefile, skrypty) |
+| `strongswan_release.zip` | 8 551 | 8 550 | **1** (`src/frontends/android/gradlew.bat`) |
+| `vowifi-app.7z` | 505 | 207 | **298** (Java, XML, `licenses.html`, `cert.crt` i in.) |
+
+- Po zamianie CRLF na LF wszystkie 2 232 zmienione pliki są identyczne z oryginałami. Innych różnic
+  nie ma, żadnego pliku nie brakuje ani nie przybyło (poza `README.md`, `LICENSE` i analizą).
+- Bajt w bajt zgadzają się pliki, które w oryginale miały już LF (prawie cały strongSwan), oraz
+  pliki, które git uznał za binarne (PNG, JPG, WAV, JAR, `.der`, dwa pliki XML z pjproject).
+- Najbardziej prawdopodobna przyczyna: commit z Windowsa z `core.autocrlf=true`. Git zamienia wtedy
+  CRLF na LF przy zapisie do repozytorium, a przy checkoucie na Windowsie z powrotem na CRLF. Dlatego
+  na Windowsie pliki wyglądają jak oryginał, a na Linuksie i w GitHubie mają LF. Repozytorium nie ma
+  `.gitattributes`. Stan w gicie pokazuje `git ls-files --eol` (`i/lf`).
+- CRLF w oryginałach to też pozostałość pakowania na Windowsie: upstream strongSwana i pjproject
+  trzyma LF (pjproject w SVN ma `svn:eol-style native`, więc checkout na Windowsie daje CRLF).
+  Tylko `gradlew.bat` ma CRLF także w upstreamie strongSwana.
+- Na logikę kodu nie ma to wpływu. Ma wpływ na porównania bajtowe: sumy SHA-256 pojedynczych plików
+  z repo i z ZIP-a się różnią, a `diff` wymaga `--strip-trailing-cr` (rozdz. 8, 9 i 16).
 
 Aplikacja ma ok. 27 tys. linii Javy w pakiecie `pl.orangelabs.wificalling` plus zmodyfikowane klasy
 `org.strongswan.android.logic.*`. Nie ma w niej plików `build.gradle`, katalogów `jni/` ani gotowych
