@@ -3,6 +3,15 @@ Mirror app _"WiFi Calling"_ from https://orange.binaries.pl/binaries/o/map/ak/ht
 
 You can install on Android from [Google Play](https://play.google.com/store/apps/details?id=pl.orange.vowifi)
 
+## Source code analysis / Analiza kodu źródłowego
+
+- 🇬🇧 [ANALYSIS.en.md](ANALYSIS.en.md): how the app works, which open source libraries it uses and what Orange changed in them.
+- 🇵🇱 [ANALYSIS.md](ANALYSIS.md): jak działa aplikacja, z jakich bibliotek open source korzysta i co Orange w nich zmieniło.
+
+**[ENG]** The analysis may contain mistakes. Please report anything wrong or missing via [Issues](https://github.com/olekstomek/WiFi-Calling-Orange-Poland-mirror/issues) or open a Pull Request. Requests for the source code of app version 1.13 were sent to Orange Polska and nju mobile in December 2026; if they reply, or more information about the app or its code turns up, the analysis will be extended and updated.
+
+**[PL]** Analiza może zawierać błędy. Uwagi zgłaszaj przez [Issues](https://github.com/olekstomek/WiFi-Calling-Orange-Poland-mirror/issues) albo otwórz Pull Request. W grudniu 2026 r. wysłano do Orange Polska i nju mobile prośby o kod źródłowy wersji 1.13 aplikacji; jeśli przyjdzie odpowiedź albo pojawią się nowe informacje o aplikacji lub jej kodzie, analiza zostanie rozszerzona i uzupełniona.
+
 ## [ENG]
 Thanks to the WiFi Calling application, Orange clients can make voice calls using any WiFi network with access to the Internet. It allows you to use the operator's WiFi Calling service. The application works on smartphones with the operating system Android 5.0 or newer.
 How to use the application?
