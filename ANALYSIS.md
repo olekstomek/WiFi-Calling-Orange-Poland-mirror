@@ -24,9 +24,10 @@ i co dokładnie zmieniono względem ich oficjalnych wersji.
 11. [Licencje i zgodność z GPL](#11-licencje-i-zgodność-z-gpl)
 12. [Cykl życia aplikacji w mediach](#12-cykl-życia-aplikacji-w-mediach)
 13. [Aplikacja nju mobile (APK 1.13)](#13-aplikacja-nju-mobile-apk-113)
-14. [Ciekawostki](#14-ciekawostki)
-15. [Jak odtworzyć porównania](#15-jak-odtworzyć-porównania)
-16. [Słownik pojęć](#16-słownik-pojęć)
+14. [Aplikacja Orange (APK 1.13)](#14-aplikacja-orange-apk-113)
+15. [Ciekawostki](#15-ciekawostki)
+16. [Jak odtworzyć porównania](#16-jak-odtworzyć-porównania)
+17. [Słownik pojęć](#17-słownik-pojęć)
 
 ---
 
@@ -45,6 +46,9 @@ i co dokładnie zmieniono względem ich oficjalnych wersji.
   łańcucha certyfikatów i tożsamości. Szczegóły w [rozdziale 10](#10-bezpieczeństwo--obserwacje).
 - Licencja: [GPL](#g-gpl) (strongSwan i pjproject są na GPLv2+). Paczka nie jest jednak kompletna do zbudowania:
   brakuje plików [Gradle](#g-gradle), konfiguracji [`BuildConfig`](#g-buildconfig) i źródeł biblioteki `logs-release.aar`.
+- APK-i 1.13 (Orange i nju, grudzień 2017 r.) są **nowsze niż ten kod**: pjproject 2.7.1, 14 nowych klas
+  i szyfrowane hasła w SMS-ie. APK Orange 1.13 wskazuje jako źródła ten ZIP, choć zawiera nowszy kod
+  (rozdz. 13 i 14).
 
 ## 2. Zawartość paczki
 
@@ -161,7 +165,8 @@ dostępu do kryptografii karty SIM, więc Orange zrobiło własny mechanizm:
 3. Serwer wysyła SMS od nadawcy `WiFiCalling` w formacie `…:numer;hasłoSIP;hasłoVPN`.
    `SmsReceiver` przyjmuje tylko SMS-y od tego nadawcy (jest też awaryjne czytanie
    `content://sms/inbox`), a `ActivationComponentDefault.parseAndSaveSMS()` zapisuje numer [MSISDN](#g-msisdn)
-   i oba hasła.
+   i oba hasła. W wersji 1.13 hasła w SMS-ie są już zaszyfrowane kluczem, który aplikacja wcześniej
+   wysyła do serwera (rozdz. 14).
 4. Są też endpointy `newPassword/` i `newCertificate/` do odnawiania haseł i certyfikatu.
 
 Analogia: to jak rejestracja w aplikacji bankowej z **parowaniem urządzenia**. Urządzenie generuje
@@ -377,7 +382,7 @@ się tylko końcami linii. Do tego w ZIP-ie Orange brakuje 11 plików z upstream
 `test_vectors/sha3.c` i `sha3_shake.c` oraz 9 receptur w `testing/scripts/recipes/` (żaden z nich
 nie jest używany w buildzie na Androida). Sąsiednie tagi dają więcej różnic: `5.5.2` 32 pliki,
 `5.5.3dr1` 27, `5.5.3dr2` 18 (16 + 2 dowiązania), `5.5.3` 235 (`diff -rq --strip-trailing-cr`,
-rozdz. 15).
+rozdz. 16).
 
 **Rdzeń (libcharon/libstrongswan)**
 
@@ -457,7 +462,9 @@ Opis dotyczy wersji z 2017 r. i ma charakter dokumentacyjny.
 2. **SMS z hasłami jest rozpoznawany tylko po nazwie nadawcy** `WiFiCalling`. Alfanumeryczny
    nadawca SMS nie jest uwierzytelniony, a aplikacja zapisuje numer i hasła z każdego takiego SMS-a,
    niezależnie od stanu aktywacji (`onSMSHasCame()` → `parseAndSaveSMS()`). Fałszywy SMS mógłby więc
-   nadpisać zapisane dane i zepsuć usługę, choć nie daje dostępu do cudzego konta.
+   nadpisać zapisane dane i zepsuć usługę, choć nie daje dostępu do cudzego konta. W APK 1.13 hasła
+   w SMS-ie są zaszyfrowane, więc fałszywy SMS nie przejdzie odszyfrowania i nic nie zapisze
+   (rozdz. 14).
 3. **Błąd pamięci w `olp_save_pcscf_server_ip()`**: `malloc(addr.len)` (4 bajty) i potem `strcpy()`
    z binarnego adresu IP. `strcpy` kopiuje do pierwszego bajtu `0x00`, więc może wyjść poza bufor,
    a przy adresie z oktetem `0` zostawia resztę bufora niezainicjalizowaną. Poprawnie wystarczy `snprintf("%H")` z API strongSwana albo
@@ -511,6 +518,9 @@ Opis dotyczy wersji z 2017 r. i ma charakter dokumentacyjny.
   - opencore-amr jest na licencji Apache 2.0, co FSF uznaje za niezgodne z GPLv2-only. Tu biblioteki
     są „v2 or later”, więc wybór GPLv3 to rozwiązuje.
 
+- **Wersja paczki**: ZIP odpowiada wcześniejszej wersji aplikacji niż 1.13, a APK Orange 1.13
+  wskazuje go w `licenses.html` jako swoje źródła. Szczegóły w rozdz. 14.
+
 Nie jest to opinia prawna, tylko lista rzeczy, których brakuje, żeby odtworzyć APK z tej paczki.
 
 ## 12. Cykl życia aplikacji w mediach
@@ -528,6 +538,7 @@ technologiczne i forum Nasz Orange. Daty z kodu i ZIP-a pochodzą z tego repozyt
 | 2017-07-26 | Aplikacja trafia do Google Play jako `pl.orange.vowifi`: Android 5.0+, karta SIM Orange, nie dla telefonów z wbudowanym WiFi Calling (np. Galaxy S6/S7/S8), na kartę bez działania za granicą. Do tego dnia z WiFi Calling skorzystało 35,5 tys. klientów Orange | [Biuro prasowe Orange](https://biuroprasowe.orange.pl/blog/wifi-calling-dla-prawiekazdego-androida-w-orange/), [GSMONLINE](https://gsmonline.pl/artykuly/wifi-calling-aplikacja-android-orange-jak-korzystac), [Tabletowo](https://www.tabletowo.pl/2017/07/26/wifi-calling-orange-dla-kogo-jak-skorzystac/) |
 | ~2017-09-29 | Wersja 1.12 („w piątek puściliśmy wersję 1.12”, wpis na forum z 2017-10-02) | [Forum Nasz Orange](https://nasz.orange.pl/t5/Sie%C4%87-i-dost%C4%99pno%C5%9B%C4%87-us%C5%82ug/archiwum-Aplikacja-WiFi-Calling-nie-dzia%C5%82a/td-p/47374/page/3) |
 | 2017-10-04 | Osobna aplikacja dla nju mobile (`pl.orange.nju.vowifi`) | [Antyweb](https://antyweb.pl/wifi-calling-w-nju-moble) |
+| 2017-12-11 | Podpisanie APK 1.13 (`versionCode` 5) obu wariantów, nju o 10:36 i Orange o 10:37: Android 8, DualSIM, kodeki, pjproject 2.7.1, szyfrowane SMS-y | APK, rozdz. 13 i 14 |
 | koniec 2018 | 42 telefony z wbudowanym WiFi Calling na liście Orange | [Antyweb](https://antyweb.pl/juz-69-urzadzen-obsluguje-w-orange-wifi-calling-a-73-volte) |
 | 2019-03-09 | Aplikacja przestaje być rozwijana i udostępniana w Google Play | [orange.pl](https://www.orange.pl/view/aplikacja-wifi-calling) |
 | 2019-08-14 | 69 telefonów z wbudowanym WiFi Calling, ok. 200 tys. klientów korzystających z WiFi Calling co miesiąc | [Antyweb](https://antyweb.pl/juz-69-urzadzen-obsluguje-w-orange-wifi-calling-a-73-volte) |
@@ -592,7 +603,7 @@ narzędziem [androguard](#g-androguard), niczego nie uruchamiano. Samego APK nie
 |---|---|---|
 | Pakiet / wersja | `pl.orange.nju.vowifi`, `versionName` 1.13, `versionCode` 5, minSdk 21, targetSdk 26 | `pl.orange.vowifi` (pakiet w manifeście: `pl.orangelabs.wificalling`) |
 | Podpis | `CN=Orange_Android_Certificate, OU=Orange, O=Orange, L=London, C=UK`, certyfikat z 2009 r., SHA-256 `B6:7A:FF:CD:…:91:D7:31:0D` | nie dotyczy (sam kod) |
-| Kod Javy | `pl.orangelabs.wificalling.*`: 192 z 194 klas głównych z ZIP-a, plus ok. 15 nowych | 194 klasy główne |
+| Kod Javy | `pl.orangelabs.wificalling.*`: 192 z 194 klas głównych z ZIP-a, plus 14 nowych (rozdz. 14) | 194 klasy główne |
 | Biblioteki natywne | `libcharon`, `libstrongswan`, `libipsec`, `libandroidbridge`, `libimcv`, `libtnccs`, `libtpmtss`, `libpjsua2`, opencore-amr, `libvo-amrwbenc` (6 ABI) | źródła strongSwan i pjproject |
 | ePDG | `epdg.epc.mnc003.mcc260.pub.3gppnetwork.org` | to samo (`SettingsApp`) |
 | Serwer aktywacji | `https://acs.orange.pl/` (ciąg w [DEX](#g-dex)), host certyfikatu `*.orange.pl` | `BuildConfig.APP_URL` (brak w ZIP-ie), host `*.orange.pl` |
@@ -609,7 +620,7 @@ teksty i link `http://www.njumobile.pl/oferta/wificalling`. W DEX są ciągi `FL
   `sip/SipEchoOption`, `sip/AudioUtil`, `sip/SipUtil`, `service/activation_service/Crypto`,
   `util/TelephonyInfo`, `util/ringtone/*`, `view/helper/WhatsNewDialog`,
   `content/AudioSourceAdapter`. `HuaweiProtect` przeniesiono z `util` do `view/helper`.
-- Testowej `MainActivityTest` (rozdz. 14) w APK już nie ma, ale w DEX zostały adresy środowiska
+- Testowej `MainActivityTest` (rozdz. 15) w APK już nie ma, ale w DEX zostały adresy środowiska
   testowego (`217.116.100.1`, `172.18.91.240`).
 - `META-INF/MANIFEST.MF`: `Created-By: Android Gradle 3.0.1`. Ta wersja wtyczki wyszła w listopadzie
   2017 r., czyli po spakowaniu ZIP-a.
@@ -620,8 +631,9 @@ teksty i link `http://www.njumobile.pl/oferta/wificalling`. W DEX są ciągi `FL
   nie da się uznać za dowód starszego kodu: ten sam napis `5.5.2dr5` jest w wygenerowanych stronach
   man w ZIP-ie (`src/pki/man/*.1`, `src/charon-cmd/charon-cmd.8`). Wersja trafia do kodu
   z `Android.common.mk`, który generuje `configure`, więc to najpewniej pozostałość po starszym
-  uruchomieniu `configure` (por. rozdz. 14 o profilach Gradle starszych niż `5.5.3dr2`).
-  Czy w tej wersji też jest łatka `pubkey_authenticator.c` (rozdz. 8), nie sprawdzano.
+  uruchomieniu `configure` (por. rozdz. 15 o profilach Gradle starszych niż `5.5.3dr2`).
+  Łatki `pubkey_authenticator.c` i `credential_manager.c` (rozdz. 8) są w skompilowanym kodzie.
+  Sprawdzono to na APK Orange 1.13, którego biblioteki natywne są identyczne bajt w bajt (rozdz. 14).
 
 **Kod źródłowy wariantu nju:**
 
@@ -648,7 +660,130 @@ teksty i link `http://www.njumobile.pl/oferta/wificalling`. W DEX są ciągi `FL
 Rejected”. Bez certyfikatu klienta i hasła z aktywacji nie da się zestawić tunelu IKEv2 do ePDG, więc
 problemu nie rozwiąże ani inny telefon, ani inna wersja APK.
 
-## 14. Ciekawostki
+## 14. Aplikacja Orange (APK 1.13)
+
+Porównanie z APK `pl.orange.vowifi` 1.13 pobranym z APKMirror (SHA-256 `6952a939…bb430c032`,
+24 827 535 B, plik `pl.orange.vowifi_1.13-5_minAPI21…_apkmirror.com.apk`). APKMirror podaje datę
+„Uploaded: April 14, 2019”. To data dodania pliku do serwisu (już po zniknięciu aplikacji z Google
+Play 2019-03-09), a nie data wydania. Analiza statyczna: APK zdekompilowano narzędziem
+[jadx](#g-jadx) 1.5.1, biblioteki natywne odczytano `strings` i `objdump`, niczego nie uruchamiano.
+Samego APK nie ma w repozytorium.
+
+**Najważniejsze w skrócie:**
+
+- To **ten sam build co nju 1.13** z rozdz. 13, tylko w wariancie `orange`. Wszystkie 72 biblioteki
+  natywne (12 bibliotek × 6 [ABI](#g-abi)) są identyczne bajt w bajt, a kod Javy różni się tylko
+  w klasach wariantu (`util/flavoured/*`) i w numerach zasobów.
+- Wersja 1.13 powstała **ok. 2017-12-11**, prawie 5 miesięcy po spakowaniu ZIP-a (2017-07-21).
+  Względem ZIP-a ma 14 nowych klas, pjproject 2.7.1 zamiast 2.6 i **szyfrowane hasła w SMS-ie**.
+- `licenses.html` w tym APK wskazuje jako kod źródłowy **właśnie `WiFiCalling_src.zip`**, czyli kod
+  starszej wersji niż ta, którą zawiera APK (szczegóły niżej).
+- Łatki strongSwana wyłączające weryfikację ePDG (rozdz. 8 i 10) **są w skompilowanych bibliotekach**.
+
+| Cecha | APK Orange 1.13 | APK nju 1.13 (rozdz. 13) | ZIP Orange (2017-07-21) |
+|---|---|---|---|
+| Pakiet / wersja | `pl.orange.vowifi`, `versionName` 1.13, `versionCode` 5, minSdk 21, targetSdk 26 | `pl.orange.nju.vowifi`, reszta tak samo | brak `build.gradle`, więc brak numeru wersji |
+| Podpis | `CN=Orange_Android_Certificate`, SHA-256 `B6:7A:FF:CD:…:91:D7:31:0D`, RSA 1024, SHA1withRSA | ten sam certyfikat | nie dotyczy |
+| Data podpisu (`META-INF/*`) | 2017-12-11 10:37 | 2017-12-11 10:36 | nie dotyczy |
+| [`BuildConfig`](#g-buildconfig) | `FLAVOR = vProdOrange` (`account` = `vProd`, `theme` = `orange`), `APP_URL = https://acs.orange.pl/`, `CONFIG_PROD = true`, `OPERATOR_NAME = Orange`, `CONFIG_IMSI/MSISDN/IPSEC_PASS/SIP_PASS` puste | `vProdNju`, `NJU` | klasy nie ma (rozdz. 11) |
+| Kod Javy `pl.orangelabs.wificalling` | 206 klas (bez `R` i lambd): 192 z ZIP-a i 14 nowych | to samo + `CustomTypefaceSpan` (czcionki nju) | 194 klasy (`main` + `orange`) |
+| `libpjsua2.so` | `2.7.1.5603` | identyczny plik | 2.6 (r5602) |
+| strongSwan (`libcharon` i in.) | napis `5.5.2dr5` (por. rozdz. 13), łatki Orange obecne | identyczne pliki | `5.5.3dr2` z łatkami |
+| ePDG / Remote ID | `epdg.epc.mnc003.mcc260.pub.3gppnetwork.org` / `ims` | to samo | to samo |
+| `res/raw/cert.crt` | `SArootCA` Orange Polska | ten sam | ten sam plik bajt w bajt (w oryginalnym `vowifi-app.7z`; w repozytorium końce linii są LF) |
+| `res/raw/licenses.html` | źródła pod `https://orange.binaries.pl/…/WiFiCalling_src.zip` | `http://www.njumobile.pl/oferta/wificalling-download` | „by contacting Orange via email: bok@orange.pl” |
+
+**Kiedy powstała wersja 1.13.** Pliki w APK mają stałą datę 1980-01-01 (tak robi Gradle), ale
+podpis jarsignera w `META-INF/` zostawia prawdziwy czas: 2017-12-11 10:37, a nju minutę wcześniej.
+Pasuje to do reszty: `Created-By: Android Gradle 3.0.1` (wtyczka z listopada 2017 r.) i pjproject
+2.7.1, wydany 2017-11-08 ([trac.pjsip.org](https://trac.pjsip.org/repos/milestone/release-2.7.1)).
+Na forum Nasz Orange wersja 1.12 jest z ok. 2017-09-29 (rozdz. 12), więc 1.13 to najpewniej wydanie
+z grudnia 2017 r. i ostatnie przed zniknięciem z Google Play. Dialog „Co nowego?” (`WhatsNewDialog`)
+wymienia: „dostosowanie do Androida 8, obsługę telefonów DualSIM, optymalizację kodeków mowy,
+poprawki do listy połączeń”. Te punkty widać w nowych klasach:
+
+| Nowa klasa | Do czego służy |
+|---|---|
+| `util/TelephonyInfo` | `GetAllImsi()` czyta IMSI ze wszystkich slotów SIM przez `SubscriptionManager` (DualSIM) |
+| `view/ActivityAudioSetting`, `content/AudioSourceAdapter`, `sip/AudioUtil`, `sip/SipEcho`, `sip/SipEchoOption` | ekran ustawień audio: poziom mikrofonu i głośnika, źródło mikrofonu (por. łatkę `android_jni_dev.c` w rozdz. 9), długość ogona i opcje [echo cancellera](#g-echo-canceller) (`USE_SW_ECHO`, `USE_NOISE_SUPPRESSOR`, agresywność) |
+| `util/ringtone/*` (`OlpMediaPlayer`, `OlpRingTone`, `RingToneWrapper`) | własne odtwarzanie dzwonka |
+| `sip/SipUtil` | pomocnicze funkcje SIP |
+| `service/activation_service/Crypto` | odszyfrowanie haseł z SMS-a (niżej) |
+| `view/helper/WhatsNewDialog` | dialog „Co nowego?” |
+| `view/helper/HuaweiProtect` | przeniesiona z `util`: komunikat, który otwiera ekran „Chronione aplikacje” na telefonach Huawei, żeby system nie usypiał aplikacji |
+| `content/CustomFontSpinnerAdapter` | lista rozwijana z czcionką wariantu |
+
+**Szyfrowane hasła w SMS-ie (zmiana w aktywacji).** W ZIP-ie SMS ma postać `…:numer;hasłoSIP;hasłoVPN`
+otwartym tekstem (rozdz. 4). W 1.13:
+
+1. `ProvisioningRequest` (`activateRequest/`) i `NewPasswordRequest` (`newPassword/`) dokładają pole
+   `smsencryptionkey`: losowy 32-bajtowy klucz z `SecureRandom`, w Base64 i URL-encode. Klucz idzie
+   do serwera przez HTTPS, a w telefonie zostaje w [`SharedPreferences`](#g-sharedpreferences)
+   (`SMS_KEY`, szesnastkowo). Każde nowe żądanie generuje nowy klucz.
+2. SMS niesie `…:numer;<szyfrogram>`, gdzie szyfrogram to [AES-256-CBC](#g-aes-cbc) z PKCS#5
+   i **zerowym IV** ciągu `hasłoSIP;hasłoVPN`, w Base64 i URL-encode.
+3. `parseAndSaveSMS()` odszyfrowuje go kluczem z `SMS_KEY` i dopiero wtedy zapisuje numer i hasła.
+   Wyjątek (np. zły klucz) kończy się `return false` bez zapisu.
+
+Analogia: to jak kod autoryzacyjny, który bank wysyła SMS-em, ale zaszyfrowany kluczem, który
+aplikacja wcześniej przekazała bankowi przez HTTPS. Sam SMS nic nie daje bez danych z telefonu.
+Skutki dla rozdz. 10: inna aplikacja z `READ_SMS` nie odczyta już haseł z samego SMS-a, a fałszywy
+SMS od nadawcy `WiFiCalling` nie nadpisze danych (pkt 2), bo nie da się go odszyfrować. Zerowe IV
+jest tu mało groźne, bo każdy klucz szyfruje jedną wiadomość. Klucz leży jednak w zwykłych
+`SharedPreferences`, a nie w [Keystore](#g-keystore) jak hasła VPN i SIP. W klasie została też
+testowa metoda `makeit()`, która wypisuje po polsku kolejne kroki („Klucz szyfrujący w Hex…”,
+„Hasła otwartym tekstem: 123456789012;123456789012”) na przykładowych danych.
+
+**Co jeszcze potwierdza APK:**
+
+- **`BuildConfig` uzupełnia lukę z rozdz. 11.** Znamy teraz wymiary wariantów (`account` × `theme`),
+  produkcyjny adres serwera aktywacji i to, że w produkcji pola `CONFIG_*` są puste. Nadal brakuje
+  samego `build.gradle` i wersji zależności. APK pokazuje je tylko pośrednio: Spongy Castle,
+  libphonenumber, Lightweight-Stream-API, RecyclerView-FastScroll, android-viewpager-transformers
+  (wszystkie wymienione w `licenses.html`), Android Support Library i Google Play Services (GCM).
+- **Łatki strongSwana są w binariach.** W `libstrongswan.so` (wszystkie ABI) jest zmieniony komunikat
+  `self-signed certificate "%Y" is TOTALLY trusted` z `credential_manager.c`. W `libcharon.so`
+  (x86_64) funkcja weryfikacji podpisu IKEv2 po zwolnieniu `octets` zeruje rejestr wyniku
+  (`xor ebx,ebx`) i zwraca go niezależnie od statusu, czyli `return SUCCESS;` z
+  `pubkey_authenticator.c`. Łatki w `auth_cfg.c` nie sprawdzano w binarnym kodzie. Bo biblioteki są
+  identyczne, to samo dotyczy APK nju (rozdz. 13).
+- **Łatki pjproject z rozdz. 9 przeszły do 2.7.1**: w `libpjsua2.so` są `pl/orangelabs/wificalling/util/UUID`
+  (generator identyfikatorów), `;transport=%s` w `Via`, druga instancja AMR z `octet-align=1`
+  i zapis `%s.csv` z `TRACE_JB`.
+- **Środowisko testowe zostało w kodzie**: `SettingsApp` z `ipsecGateway = "217.116.100.1"`,
+  `ipsecRemoteId = "ims.test"` i trasą `172.18.91.240/28` w `CharonVpnService`. Kod jest
+  nieosiągalny, bo `isProd = true`. Puste `res/raw/cert_key` i `cert_x509` z zestawu `vProd` też są
+  w APK. Klucz API Fabric z manifestu jest ten sam co w ZIP-ie, ale kodu SDK Crashlytics w APK nie ma.
+- **Bez obfuskacji**: 35 plików [DEX](#g-dex) (osobny dla każdej biblioteki), nazwy klas i metod
+  czytelne, więc dekompilacja daje kod bardzo bliski źródłom.
+
+**Licencja: kod do wersji 1.13 to nie ten z ZIP-a.** GPL wymaga udostępnienia kodu źródłowego
+odpowiadającego **dokładnie tej wersji programu, którą się rozpowszechnia**. GPLv2 §3 mówi
+o „complete corresponding machine-readable source code”, a GPLv3 §1 definiuje
+[Corresponding Source](#g-corresponding-source) dla konkretnej postaci wykonywalnej. APK 1.13 pokazuje
+w „Licencjach” link do `WiFiCalling_src.zip`, a ten ZIP:
+
+- ma pjproject 2.6 (r5602), a APK zawiera `libpjsua2` 2.7.1. To kod na GPLv2+, który Orange
+  zmodyfikowało (łatki z rozdz. 9 są w 2.7.1), więc źródła tej zmienionej wersji też trzeba udostępnić,
+- nie ma 14 klas Javy z APK (m.in. `Crypto`, `TelephonyInfo`, ustawienia audio),
+- ma `licenses.html` jeszcze bez tego linku (wersja z adresem e-mail), czyli sam pochodzi
+  z wcześniejszej wersji aplikacji. Najpewniej z wersji startowej z 2017-07-26, ale ZIP nie zawiera
+  numeru wersji, więc to wniosek z dat.
+
+Analogia: to jak dołączenie do wdrożenia v1.13 pliku `sources.jar` z v1.0. Klasy się zgadzają
+w większości, ale nie da się z nich odtworzyć tego, co działa na produkcji. Zgodnie z literą licencji
+link w 1.13 więc nie wystarczał. Wyjątkiem jest kod strongSwana: łatki są te same, ale nie ma
+pewności, że to dokładnie ten snapshot (napis `5.5.2dr5`, rozdz. 13). Dziś to głównie kwestia
+historyczna: terminy z rozdz. 13 (3 lata od dystrybucji w GPLv2, czas oferowania programu w GPLv3)
+najpewniej już minęły. Prośba o kod z rozdz. 13 może objąć także `pl.orange.vowifi` 1.13. To nie
+jest opinia prawna.
+
+**Czego APK nie zastąpi.** Zdekompilowany kod Javy jest czytelny, ale to nie są źródła (brak
+komentarzy, formatowania, nazw zmiennych lokalnych i plików budowania). Kodu C bibliotek natywnych
+z APK nie da się odzyskać, a zmiany Orange w pjproject 2.7.1 i w tym snapshocie strongSwana można
+tylko porównywać z binariami.
+
+## 15. Ciekawostki
 
 - Komentarze po polsku w kodzie produkcyjnym (`//bez tego nie ma dźwięku`).
 - Ścieżka z maszyny dewelopera w `configure-android`: `/media/cookie/sip/pjsip/trunk/...`.
@@ -700,7 +835,7 @@ problemu nie rozwiąże ani inny telefon, ani inna wersja APK.
   klient VPN do wewnętrznej sieci banku, który zamiast chipu loguje się certyfikatem i hasłem
   z SMS-a. Tunel jest firmowy, ale tożsamość nie pochodzi z karty.
 
-## 15. Jak odtworzyć porównania
+## 16. Jak odtworzyć porównania
 
 ```bash
 # strongSwan: dokładnie tag 5.5.3dr2
@@ -721,9 +856,20 @@ git clone https://github.com/pjsip/pjproject /tmp/pj && git -C /tmp/pj checkout 
 git -C /tmp/pj log -1 --format=%B cb37176 | grep git-svn-id   # .../trunk@5602
 diff -rq --strip-trailing-cr -I '\$Id' -I '\$Revision' /tmp/pj pjproject/pjproject | grep -v '\.git'
 # 15 plików; ten sam diff względem d71eeaf (r5603) daje 22 i vid_toolbox.h/.m tylko w upstreamie
+
+# APK 1.13 (rozdz. 14): dekompilacja, podpis, wersje bibliotek
+unzip -q orange-1.13.apk -d orange && unzip -q nju-1.13.apk -d nju
+jadx -d /tmp/orange orange-1.13.apk
+keytool -printcert -jarfile orange-1.13.apk          # Orange_Android_Certificate, SHA-256 B6:7A:FF:CD:…
+unzip -l orange-1.13.apk 'META-INF/*'                # 2017-12-11 10:37 (nju: 10:36)
+cat /tmp/orange/sources/pl/orangelabs/wificalling/BuildConfig.java
+strings orange/lib/armeabi-v7a/libpjsua2.so | grep '^2\.7'  # 2.7.1.5603
+strings orange/lib/x86/libstrongswan.so | grep TOTALLY # łatka credential_manager.c
+# biblioteki natywne Orange i nju: 72 pliki, wszystkie identyczne
+for f in $(cd orange && find lib -name '*.so'); do cmp -s orange/$f nju/$f || echo "DIFF $f"; done
 ```
 
-## 16. Słownik pojęć
+## 17. Słownik pojęć
 
 Skróty i pojęcia użyte w tej analizie. Każde hasło ma rozwinięcie, krótkie wyjaśnienie i to, jaką
 rolę pełni w tej aplikacji („Tutaj”). Pierwsze wystąpienie hasła w tekście prowadzi do jego opisu.
@@ -782,6 +928,11 @@ Hasła są pogrupowane tematycznie, a w grupie ułożone alfabetycznie.
   faktycznie sprawdza EAP i decyduje o dostępie. Tutaj: aplikacja ustawia oczekiwaną tożsamość AAA
   `C=PL, L=Warsaw, O=Orange, CN=cpar-kal-tb`, ale łatka w `auth_cfg.c` sprawia, że nie jest ona
   sprawdzana.
+- <a id="g-aes-cbc"></a>**AES-CBC i IV** (*Advanced Encryption Standard, Cipher Block Chaining*,
+  *Initialization Vector*). Szyfr blokowy AES w trybie łańcuchowym: każdy blok przed szyfrowaniem
+  łączy się (XOR) z poprzednim szyfrogramem, a pierwszy z wektorem IV. IV powinien być losowy, żeby
+  ta sama wiadomość z tym samym kluczem nie dawała tego samego szyfrogramu. Tutaj: od wersji 1.13
+  hasła w SMS-ie są szyfrowane AES-256-CBC z zerowym IV i jednorazowym kluczem z telefonu (rozdz. 14).
 - <a id="g-aka"></a>**AKA** (*Authentication and Key Agreement*, 3GPP TS 33.102). Mechanizm 3GPP,
   w którym sieć i aplikacja USIM na karcie uwierzytelniają się wzajemnie na podstawie wspólnego
   klucza K, zapisanego w karcie i w centrum uwierzytelniania operatora (AuC/HSS). Klucz nigdy nie
@@ -943,7 +1094,7 @@ Hasła są pogrupowane tematycznie, a w grupie ułożone alfabetycznie.
   (rozdz. 9).
 - <a id="g-softphone"></a>**Softphone**. Program, który działa jak telefon na komputerze lub
   smartfonie i dzwoni po SIP. Tutaj: aplikacja jest softphone'em, ale przez tunel do ePDG jest
-  bliższa natywnemu VoWiFi (rozdz. 14).
+  bliższa natywnemu VoWiFi (rozdz. 15).
 - <a id="g-srtp"></a>**SRTP** (*Secure Real-time Transport Protocol*, RFC 3711). RTP z szyfrowaniem i ochroną integralności. Tutaj:
   tylko w opisie Calling+ Plusa. Aplikacja Orange nie potrzebuje SRTP, bo cały ruch szyfruje tunel
   IPsec.
@@ -985,6 +1136,9 @@ Hasła są pogrupowane tematycznie, a w grupie ułożone alfabetycznie.
 - <a id="g-gradle"></a>**Gradle / AGP** (*Android Gradle Plugin*). System budowania aplikacji na
   Androida i jego wtyczka dla Androida. Tutaj: w paczce brakuje plików Gradle aplikacji, a APK nju
   zbudowano AGP 3.0.1.
+- <a id="g-jadx"></a>**jadx**. Dekompilator, który zamienia kod DEX z APK z powrotem na czytelną Javę
+  i dekoduje zasoby (manifest, `res/`). Wynik to nie są oryginalne źródła: nie ma komentarzy ani
+  nazw zmiennych lokalnych. Tutaj: użyty do APK Orange 1.13 i do porównania z APK nju (rozdz. 14).
 - <a id="g-jni"></a>**JNI** (*Java Native Interface*). Mechanizm wywołań między Javą a kodem C/C++.
   Tutaj: łączy Javę z `libcharon` (przez `libandroidbridge`) i z pjproject.
 - <a id="g-new-outgoing-call"></a>**NEW_OUTGOING_CALL**. Komunikat systemowy wysyłany przed
