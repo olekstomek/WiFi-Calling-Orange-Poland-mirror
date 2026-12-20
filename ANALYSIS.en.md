@@ -9,6 +9,14 @@ exactly what was changed compared with their official versions.
 > This is a static code analysis. Nothing was built or run. File names refer to the contents of
 > this repository.
 
+> **This analysis may contain mistakes.** If something is wrong, missing, or you know a better
+> source, please report it via [Issues](https://github.com/olekstomek/WiFi-Calling-Orange-Poland-mirror/issues)
+> or open a Pull Request with a fix. All feedback is welcome.
+>
+> In December 2026, requests for the source code of version 1.13 were sent to Orange Polska and
+> nju mobile (section [11](#11-licensing-and-gpl-compliance)). If they reply, or if more information
+> about the app or its code turns up, this analysis will be extended and updated.
+
 ## Table of contents
 
 1. [Summary](#1-summary)
@@ -554,6 +562,10 @@ This describes the 2017 version and is for documentation purposes.
   APK names it as its source in `licenses.html`. Details in section 14.
 
 This is not legal advice, just a list of what is missing to rebuild the APK from this package.
+
+- **Source code requests**: in December 2026, requests for the complete source code ("Corresponding
+  Source") of app version 1.13 were sent to nju mobile and Orange Polska. Until they answer, this
+  section covers only what is in the published package and in the APKs.
 
 ## 12. The app's lifecycle in the press
 

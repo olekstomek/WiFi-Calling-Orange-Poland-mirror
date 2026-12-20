@@ -9,6 +9,14 @@ i co dokładnie zmieniono względem ich oficjalnych wersji.
 > Analiza statyczna kodu. Niczego nie budowano ani nie uruchamiano. Numery linii i nazwy plików
 > odnoszą się do zawartości tego repozytorium.
 
+> **Analiza może zawierać błędy.** Jeśli coś się nie zgadza, czegoś brakuje albo znasz lepsze
+> źródło, zgłoś to przez [Issues](https://github.com/olekstomek/WiFi-Calling-Orange-Poland-mirror/issues)
+> albo otwórz Pull Request z poprawką. Każda uwaga jest mile widziana.
+>
+> W grudniu 2026 r. wysłano do Orange Polska i nju mobile prośby o kod źródłowy wersji 1.13
+> (rozdz. [11](#11-licencje-i-zgodność-z-gpl)). Jeśli przyjdzie odpowiedź albo pojawią się nowe
+> informacje o aplikacji lub jej kodzie, analiza zostanie rozszerzona i uzupełniona.
+
 ## Spis treści
 
 1. [W skrócie](#1-w-skrócie)
@@ -546,6 +554,10 @@ Opis dotyczy wersji z 2017 r. i ma charakter dokumentacyjny.
   wskazuje go w `licenses.html` jako swoje źródła. Szczegóły w rozdz. 14.
 
 Nie jest to opinia prawna, tylko lista rzeczy, których brakuje, żeby odtworzyć APK z tej paczki.
+
+- **Prośby o kod źródłowy**: w grudniu 2026 r. wysłano do nju mobile i Orange Polska prośby
+  o pełny kod źródłowy („Corresponding Source”) aplikacji w wersji 1.13. Do czasu odpowiedzi
+  ten rozdział opisuje tylko to, co jest w opublikowanej paczce i w APK.
 
 ## 12. Cykl życia aplikacji w mediach
 
